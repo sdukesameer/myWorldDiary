@@ -1,0 +1,291 @@
+import type { AtlasPayload, AtlasPlace, AtlasTrip, AtlasVisit } from '@shared/types'
+import { centroid, greatCircle, haversineKm, splitAntimeridian } from './geo'
+import type { LngLat } from './geo'
+
+/**
+ * Turns the raw API payload into the indexes and GeoJSON the globe renders.
+ *
+ * Country and city bubbles are *derived* here rather than stored as rows: each
+ * one sits at the centroid of the places you actually visited, so the dot for
+ * India lands on your real footprint rather than on the geographic centre of
+ * the country.
+ */
+
+export interface VisitWithPlace extends AtlasVisit {
+  place: AtlasPlace
+}
+
+export interface AtlasIndex {
+  payload: AtlasPayload
+  placesById: Map<string, AtlasPlace>
+  tripsById: Map<string, AtlasTrip>
+  visitsById: Map<string, AtlasVisit>
+  visitsByPlace: Map<string, AtlasVisit[]>
+  /** Chronological, oldest first — the order the journey arcs follow. */
+  chronological: VisitWithPlace[]
+  years: number[]
+  totalKm: number
+}
+
+export interface AtlasGeo {
+  spots: GeoJSON.FeatureCollection
+  cities: GeoJSON.FeatureCollection
+  countries: GeoJSON.FeatureCollection
+  arcs: GeoJSON.FeatureCollection
+}
+
+const DAY = 86_400
+
+export function toUnix(isoDate: string): number {
+  const t = Date.parse(`${isoDate}T12:00:00Z`)
+  return Number.isFinite(t) ? Math.floor(t / 1000) : 0
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/**
+ * Formats a date to the precision that was actually recorded.
+ *
+ * A childhood entry stored as 'year' must read "1998", not "01/01/1998" — the
+ * latter states a day you never claimed.
+ */
+export function formatVisitDate(visitedOn: string, precision: AtlasVisit['precision']): string {
+  const [y, m, d] = visitedOn.split('-')
+  if (!y) return visitedOn
+  if (precision === 'year') return y
+  if (precision === 'month') return `${MONTHS[Number(m) - 1] ?? m} ${y}`
+  return `${d}/${m}/${y}`
+}
+
+export function formatVisitRange(visit: AtlasVisit): string {
+  const start = formatVisitDate(visit.visitedOn, visit.precision)
+  if (!visit.endedOn || visit.endedOn === visit.visitedOn) return start
+  return `${start} – ${formatVisitDate(visit.endedOn, visit.precision)}`
+}
+
+export function buildIndex(payload: AtlasPayload): AtlasIndex {
+  const placesById = new Map(payload.places.map((p) => [p.id, p]))
+  const tripsById = new Map(payload.trips.map((t) => [t.id, t]))
+  const visitsById = new Map(payload.visits.map((v) => [v.id, v]))
+
+  const visitsByPlace = new Map<string, AtlasVisit[]>()
+  for (const visit of payload.visits) {
+    const list = visitsByPlace.get(visit.placeId)
+    if (list) list.push(visit)
+    else visitsByPlace.set(visit.placeId, [visit])
+  }
+
+  const chronological: VisitWithPlace[] = payload.visits
+    .map((v) => {
+      const place = placesById.get(v.placeId)
+      return place ? { ...v, place } : null
+    })
+    .filter((v): v is VisitWithPlace => v !== null)
+    .sort((a, b) => a.visitedOn.localeCompare(b.visitedOn))
+
+  const years = [...new Set(chronological.map((v) => Number(v.visitedOn.slice(0, 4))))].sort(
+    (a, b) => a - b,
+  )
+
+  let totalKm = 0
+  for (let i = 1; i < chronological.length; i++) {
+    const from = chronological[i - 1]!.place
+    const to = chronological[i]!.place
+    if (from.id === to.id) continue
+    totalKm += haversineKm({ lng: from.lng, lat: from.lat }, { lng: to.lng, lat: to.lat })
+  }
+
+  return { payload, placesById, tripsById, visitsById, visitsByPlace, chronological, years, totalKm }
+}
+
+interface Aggregate {
+  key: string
+  name: string
+  countryCode: string | null
+  countryName: string | null
+  points: LngLat[]
+  visitCount: number
+  placeCount: number
+  firstAt: number
+  lastAt: number
+  photoUrl: string | null
+}
+
+function aggregate(
+  index: AtlasIndex,
+  keyOf: (place: AtlasPlace) => string | null,
+  nameOf: (place: AtlasPlace) => string,
+): Aggregate[] {
+  const buckets = new Map<string, Aggregate>()
+
+  for (const place of index.payload.places) {
+    const key = keyOf(place)
+    if (!key) continue
+
+    const visits = index.visitsByPlace.get(place.id) ?? []
+    if (!visits.length) continue
+
+    const times = visits.map((v) => toUnix(v.visitedOn))
+    let bucket = buckets.get(key)
+    if (!bucket) {
+      bucket = {
+        key,
+        name: nameOf(place),
+        countryCode: place.countryCode,
+        countryName: place.countryName,
+        points: [],
+        visitCount: 0,
+        placeCount: 0,
+        firstAt: Number.POSITIVE_INFINITY,
+        lastAt: 0,
+        photoUrl: null,
+      }
+      buckets.set(key, bucket)
+    }
+
+    bucket.points.push({ lng: place.lng, lat: place.lat })
+    bucket.visitCount += visits.length
+    bucket.placeCount += 1
+    bucket.firstAt = Math.min(bucket.firstAt, ...times)
+    bucket.lastAt = Math.max(bucket.lastAt, ...times)
+    if (!bucket.photoUrl && place.photoUrl) bucket.photoUrl = place.photoUrl
+  }
+
+  return [...buckets.values()]
+}
+
+function feature(
+  lng: number,
+  lat: number,
+  properties: Record<string, unknown>,
+): GeoJSON.Feature<GeoJSON.Point> {
+  return { type: 'Feature', geometry: { type: 'Point', coordinates: [lng, lat] }, properties }
+}
+
+export function buildGeo(index: AtlasIndex): AtlasGeo {
+  // --- Tier 3: the exact places, shown from zoom 10 up ---------------------
+  const spots: GeoJSON.Feature[] = []
+  for (const place of index.payload.places) {
+    const visits = index.visitsByPlace.get(place.id) ?? []
+    if (!visits.length) continue
+
+    const sorted = [...visits].sort((a, b) => a.visitedOn.localeCompare(b.visitedOn))
+    const latest = sorted[sorted.length - 1]!
+    const times = sorted.map((v) => toUnix(v.visitedOn))
+
+    spots.push(
+      feature(place.lng, place.lat, {
+        tier: 'spot',
+        id: place.id,
+        name: place.name,
+        sublabel: formatVisitDate(latest.visitedOn, latest.precision),
+        city: place.cityName,
+        country: place.countryName,
+        countryCode: place.countryCode,
+        visitCount: visits.length,
+        firstAt: Math.min(...times),
+        lastAt: Math.max(...times),
+        hasPhoto: Boolean(place.photoUrl),
+      }),
+    )
+  }
+
+  // --- Tier 2: cities, zoom 4-10 ------------------------------------------
+  const cities = aggregate(
+    index,
+    (p) => (p.cityName ? `${p.countryCode ?? '??'}:${p.cityName}` : null),
+    (p) => p.cityName ?? p.name,
+  ).map((b) => {
+    const c = centroid(b.points)
+    return feature(c.lng, c.lat, {
+      tier: 'city',
+      id: `city:${b.key}`,
+      name: b.name,
+      sublabel: b.placeCount === 1 ? '1 place' : `${b.placeCount} places`,
+      countryCode: b.countryCode,
+      country: b.countryName,
+      visitCount: b.visitCount,
+      placeCount: b.placeCount,
+      firstAt: b.firstAt,
+      lastAt: b.lastAt,
+    })
+  })
+
+  // --- Tier 1: countries, the view you land on ----------------------------
+  const countries = aggregate(
+    index,
+    (p) => p.countryCode ?? null,
+    (p) => p.countryName ?? p.countryCode ?? 'Unknown',
+  ).map((b) => {
+    const c = centroid(b.points)
+    return feature(c.lng, c.lat, {
+      tier: 'country',
+      id: `country:${b.key}`,
+      name: b.name,
+      sublabel: b.visitCount === 1 ? '1 visit' : `${b.visitCount} visits`,
+      countryCode: b.countryCode,
+      country: b.countryName,
+      visitCount: b.visitCount,
+      placeCount: b.placeCount,
+      firstAt: b.firstAt,
+      lastAt: b.lastAt,
+    })
+  })
+
+  return {
+    spots: { type: 'FeatureCollection', features: spots },
+    cities: { type: 'FeatureCollection', features: cities },
+    countries: { type: 'FeatureCollection', features: countries },
+    arcs: buildArcs(index),
+  }
+}
+
+/**
+ * The "roadway": one arc per consecutive pair of visits, in date order.
+ *
+ * `at` carries the arrival timestamp so the timeline scrubber can reveal arcs
+ * with a MapLibre filter expression rather than by rebuilding the source.
+ */
+export function buildArcs(index: AtlasIndex): GeoJSON.FeatureCollection {
+  const features: GeoJSON.Feature[] = []
+  const hops = index.chronological
+
+  for (let i = 1; i < hops.length; i++) {
+    const from = hops[i - 1]!
+    const to = hops[i]!
+    if (from.place.id === to.place.id) continue
+
+    const a = { lng: from.place.lng, lat: from.place.lat }
+    const b = { lng: to.place.lng, lat: to.place.lat }
+    const km = haversineKm(a, b)
+    // Sub-kilometre hops within one city would just be visual noise.
+    if (km < 1) continue
+
+    const trip = to.tripId ? index.tripsById.get(to.tripId) : undefined
+    // Longer flights get more segments; short hops need very few.
+    const segments = Math.max(16, Math.min(96, Math.round(km / 120)))
+
+    for (const line of splitAntimeridian(greatCircle(a, b, segments))) {
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: line },
+        properties: {
+          id: `${from.id}->${to.id}`,
+          fromId: from.place.id,
+          toId: to.place.id,
+          at: toUnix(to.visitedOn),
+          km: Math.round(km),
+          color: trip?.color ?? '#38bdf8',
+          tripId: to.tripId,
+        },
+      })
+    }
+  }
+
+  return { type: 'FeatureCollection', features }
+}
+
+/** Inclusive unix-second bounds for a year, used by the timeline scrubber. */
+export function yearBounds(year: number): [number, number] {
+  return [Date.UTC(year, 0, 1) / 1000, Date.UTC(year, 11, 31) / 1000 + DAY - 1]
+}

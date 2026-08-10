@@ -1,0 +1,298 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { AtlasPlace, AtlasVisit } from '@shared/types'
+import type { AtlasIndex } from '@/lib/atlas'
+import { formatVisitRange } from '@/lib/atlas'
+import { flagEmoji } from '@/lib/geo'
+import { api } from '@/lib/api'
+import type { SelectedFeature } from './MapGlobe'
+
+interface PlacePanelProps {
+  index: AtlasIndex
+  selected: SelectedFeature
+  onSelectFeature: (feature: SelectedFeature) => void
+  onEditVisit: (visit: AtlasVisit) => void
+  onDeleteVisit: (visit: AtlasVisit) => void
+  onClose: () => void
+}
+
+/**
+ * Detail view for whatever is currently selected.
+ *
+ * A country shows the cities inside it, a city shows the places, and a place
+ * shows the actual diary entries — so tapping down through the panel mirrors
+ * pinching down through the globe's zoom tiers.
+ */
+export default function PlacePanel({
+  index,
+  selected,
+  onSelectFeature,
+  onEditVisit,
+  onDeleteVisit,
+  onClose,
+}: PlacePanelProps) {
+  if (selected.tier === 'spot') {
+    const place = index.placesById.get(selected.id)
+    if (!place) return <Empty onClose={onClose} />
+    return (
+      <SpotDetail
+        place={place}
+        visits={index.visitsByPlace.get(place.id) ?? []}
+        onEditVisit={onEditVisit}
+        onDeleteVisit={onDeleteVisit}
+        onClose={onClose}
+      />
+    )
+  }
+
+  return <GroupDetail index={index} selected={selected} onSelectFeature={onSelectFeature} onClose={onClose} />
+}
+
+function Empty({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="p-6">
+      <p className="text-ink-dim">That place is no longer in your diary.</p>
+      <button onClick={onClose} className="mt-4 text-accent">
+        Close
+      </button>
+    </div>
+  )
+}
+
+function CloseButton({ onClose }: { onClose: () => void }) {
+  return (
+    <button
+      onClick={onClose}
+      aria-label="Close"
+      className="tap-target absolute top-3 right-3 z-10 grid place-items-center rounded-full bg-void/60 text-xl text-ink backdrop-blur"
+    >
+      ×
+    </button>
+  )
+}
+
+function SpotDetail({
+  place,
+  visits,
+  onEditVisit,
+  onDeleteVisit,
+  onClose,
+}: {
+  place: AtlasPlace
+  visits: AtlasVisit[]
+  onEditVisit: (v: AtlasVisit) => void
+  onDeleteVisit: (v: AtlasVisit) => void
+  onClose: () => void
+}) {
+  const [photo, setPhoto] = useState(place.photoUrl)
+  const [attribution, setAttribution] = useState(place.photoAttribution)
+  const [photoFailed, setPhotoFailed] = useState(false)
+
+  // Resolve a photo the first time a place is opened, then it is cached
+  // server-side forever. Only the URL is ever stored — never the image itself.
+  useEffect(() => {
+    setPhoto(place.photoUrl)
+    setAttribution(place.photoAttribution)
+    setPhotoFailed(false)
+    if (place.photoUrl) return
+
+    let cancelled = false
+    api
+      .findPhoto({ placeId: place.id })
+      .then((result) => {
+        if (cancelled) return
+        setPhoto(result.photoUrl)
+        setAttribution(result.photoAttribution)
+      })
+      .catch(() => {
+        /* a missing photo is not worth surfacing as an error */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [place.id, place.photoUrl, place.photoAttribution])
+
+  const ordered = useMemo(
+    () => [...visits].sort((a, b) => b.visitedOn.localeCompare(a.visitedOn)),
+    [visits],
+  )
+
+  return (
+    <div className="relative">
+      <CloseButton onClose={onClose} />
+
+      <div className="relative h-44 w-full overflow-hidden bg-slate-veil md:h-52">
+        {photo && !photoFailed ? (
+          <img
+            src={photo}
+            alt={place.name}
+            className="h-full w-full object-cover"
+            loading="lazy"
+            onError={() => setPhotoFailed(true)}
+          />
+        ) : (
+          <div className="grid h-full w-full place-items-center bg-gradient-to-br from-slate-veil to-deep text-4xl">
+            {flagEmoji(place.countryCode)}
+          </div>
+        )}
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-deep to-transparent p-4 pt-10">
+          <h2 className="text-xl leading-tight font-semibold">{place.name}</h2>
+          <p className="text-sm text-ink-dim">
+            {[place.cityName, place.countryName].filter(Boolean).join(', ')}{' '}
+            {flagEmoji(place.countryCode)}
+          </p>
+        </div>
+      </div>
+
+      {attribution && photo && !photoFailed && (
+        <p className="px-4 pt-1.5 text-[10px] text-ink-faint">{attribution}</p>
+      )}
+
+      <div className="space-y-3 p-4">
+        <p className="text-xs tracking-wide text-ink-faint uppercase">
+          {ordered.length === 1 ? '1 visit' : `${ordered.length} visits`}
+        </p>
+
+        {ordered.map((visit) => (
+          <article key={visit.id} className="rounded-xl bg-void/40 p-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-medium text-gold">{formatVisitRange(visit)}</p>
+                {visit.title && <p className="mt-0.5 font-medium">{visit.title}</p>}
+              </div>
+              {visit.rating ? (
+                <span className="shrink-0 text-sm text-gold">{'★'.repeat(visit.rating)}</span>
+              ) : null}
+            </div>
+
+            {visit.notes && (
+              <p className="mt-2 text-sm leading-relaxed whitespace-pre-wrap text-ink-dim">
+                {visit.notes}
+              </p>
+            )}
+
+            {visit.tags.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {visit.tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded-full bg-accent/10 px-2 py-0.5 text-[11px] text-accent"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="mt-3 flex gap-2">
+              <button
+                onClick={() => onEditVisit(visit)}
+                className="tap-target rounded-lg bg-white/5 px-3 text-sm text-ink-dim active:bg-white/10"
+              >
+                Edit
+              </button>
+              <button
+                onClick={() => onDeleteVisit(visit)}
+                className="tap-target rounded-lg px-3 text-sm text-rose/80 active:bg-rose/10"
+              >
+                Delete
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function GroupDetail({
+  index,
+  selected,
+  onSelectFeature,
+  onClose,
+}: {
+  index: AtlasIndex
+  selected: SelectedFeature
+  onSelectFeature: (f: SelectedFeature) => void
+  onClose: () => void
+}) {
+  // "country:IN" / "city:IN:New Delhi"
+  const [, ...rest] = selected.id.split(':')
+  const countryCode = rest[0] ?? null
+  const cityName = selected.tier === 'city' ? rest.slice(1).join(':') : null
+
+  const places = useMemo(() => {
+    return index.payload.places
+      .filter((p) => {
+        if (p.countryCode !== countryCode) return false
+        if (cityName !== null && p.cityName !== cityName) return false
+        return (index.visitsByPlace.get(p.id)?.length ?? 0) > 0
+      })
+      .sort((a, b) => {
+        const av = index.visitsByPlace.get(a.id)?.[0]?.visitedOn ?? ''
+        const bv = index.visitsByPlace.get(b.id)?.[0]?.visitedOn ?? ''
+        return bv.localeCompare(av)
+      })
+  }, [index, countryCode, cityName])
+
+  const visitCount = places.reduce((n, p) => n + (index.visitsByPlace.get(p.id)?.length ?? 0), 0)
+
+  return (
+    <div className="relative p-4">
+      <CloseButton onClose={onClose} />
+
+      <header className="pr-12">
+        <h2 className="text-xl font-semibold">
+          {flagEmoji(countryCode)} {selected.name}
+        </h2>
+        <p className="text-sm text-ink-dim">
+          {places.length === 1 ? '1 place' : `${places.length} places`} ·{' '}
+          {visitCount === 1 ? '1 visit' : `${visitCount} visits`}
+        </p>
+      </header>
+
+      <ul className="mt-4 space-y-2">
+        {places.map((place) => {
+          const visits = index.visitsByPlace.get(place.id) ?? []
+          const latest = [...visits].sort((a, b) => b.visitedOn.localeCompare(a.visitedOn))[0]
+          return (
+            <li key={place.id}>
+              <button
+                onClick={() =>
+                  onSelectFeature({
+                    tier: 'spot',
+                    id: place.id,
+                    name: place.name,
+                    lng: place.lng,
+                    lat: place.lat,
+                  })
+                }
+                className="flex w-full items-center gap-3 rounded-xl bg-void/40 p-3 text-left active:bg-void/70"
+              >
+                {place.photoUrl ? (
+                  <img
+                    src={place.photoUrl}
+                    alt=""
+                    className="h-12 w-12 shrink-0 rounded-lg object-cover"
+                    loading="lazy"
+                  />
+                ) : (
+                  <span className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-slate-veil text-lg">
+                    📍
+                  </span>
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{place.name}</span>
+                  <span className="block text-sm text-ink-faint">
+                    {latest ? formatVisitRange(latest) : ''}
+                    {visits.length > 1 ? ` · ${visits.length} visits` : ''}
+                  </span>
+                </span>
+                <span className="text-ink-faint">›</span>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}

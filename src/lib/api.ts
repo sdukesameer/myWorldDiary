@@ -1,0 +1,119 @@
+import type {
+  AtlasPayload,
+  AtlasTrip,
+  GeocodeResult,
+  PhotoResult,
+  VisitInput,
+} from '@shared/types'
+
+/**
+ * The only way the browser talks to anything.
+ *
+ * Every third-party service (geocoding, photo lookup) is reached through our
+ * own functions, so no credential is ever present in this bundle and the
+ * upstream services never see the user's IP.
+ */
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public retryAfter?: number,
+  ) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
+/** Raised on 401 so the app can drop back to the passcode screen. */
+export class UnauthorizedError extends ApiError {
+  constructor() {
+    super(401, 'unauthorized', 'Session expired')
+    this.name = 'UnauthorizedError'
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    // The session lives in an HttpOnly cookie, so it must ride along.
+    credentials: 'same-origin',
+    headers: {
+      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      ...init.headers,
+    },
+  })
+
+  if (res.status === 401) throw new UnauthorizedError()
+
+  if (!res.ok) {
+    let code = 'request_failed'
+    let detail = res.statusText
+    let retryAfter: number | undefined
+    try {
+      const body = await res.json()
+      code = body.error ?? code
+      detail = body.detail ?? body.error ?? detail
+      retryAfter = body.retryAfter
+    } catch {
+      /* non-JSON error body; keep the status text */
+    }
+    throw new ApiError(res.status, code, detail, retryAfter)
+  }
+
+  if (res.status === 204) return undefined as T
+  return (await res.json()) as T
+}
+
+export const api = {
+  session: () => request<{ authenticated: boolean }>('/api/session'),
+
+  login: (passcode: string) =>
+    request<{ authenticated: boolean }>('/api/login', {
+      method: 'POST',
+      body: JSON.stringify({ passcode }),
+    }),
+
+  logout: () => request<{ authenticated: boolean }>('/api/logout', { method: 'POST' }),
+
+  atlas: () => request<AtlasPayload>('/api/atlas'),
+
+  createVisit: (input: VisitInput) =>
+    request<{ visit: unknown; placeId: string }>('/api/visits', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+
+  updateVisit: (id: string, input: VisitInput) =>
+    request<{ visit: unknown; placeId: string }>(`/api/visits/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
+
+  deleteVisit: (id: string) =>
+    request<{ deleted: string }>(`/api/visits/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  trips: () => request<{ trips: AtlasTrip[] }>('/api/trips'),
+
+  createTrip: (body: Partial<AtlasTrip> & { title: string }) =>
+    request<{ trip: AtlasTrip }>('/api/trips', { method: 'POST', body: JSON.stringify(body) }),
+
+  geocode: (query: string, signal?: AbortSignal) =>
+    request<{ results: GeocodeResult[] }>(`/api/geocode?q=${encodeURIComponent(query)}`, { signal }),
+
+  reverseGeocode: (lat: number, lng: number, signal?: AbortSignal) =>
+    request<{ results: GeocodeResult[] }>(`/api/geocode?lat=${lat}&lng=${lng}`, { signal }),
+
+  findPhoto: (params: { placeId?: string; name?: string; lat?: number; lng?: number; refresh?: boolean }) => {
+    const q = new URLSearchParams()
+    if (params.placeId) q.set('placeId', params.placeId)
+    if (params.name) q.set('name', params.name)
+    if (params.lat !== undefined) q.set('lat', String(params.lat))
+    if (params.lng !== undefined) q.set('lng', String(params.lng))
+    if (params.refresh) q.set('refresh', '1')
+    return request<PhotoResult>(`/api/photo?${q}`, { method: 'POST' })
+  },
+
+  exportUrl: (format: 'json' | 'geojson' = 'json') => `/api/export?format=${format}`,
+}

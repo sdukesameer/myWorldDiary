@@ -1,0 +1,173 @@
+/* MapLibre's stylesheet is imported into its own cascade layer, declared before
+   Tailwind's. Unlayered CSS beats *any* layered CSS, so importing it plainly
+   would let `.maplibregl-map { position: relative }` silently override a
+   Tailwind `absolute` — which collapses the map container to zero height. */
+@layer theme, base, maplibre, components, utilities;
+
+@import 'tailwindcss';
+@import 'maplibre-gl/dist/maplibre-gl.css' layer(maplibre);
+
+@theme {
+  --color-void: #05070f;
+  --color-deep: #0b1020;
+  --color-slate-veil: #131a2e;
+
+  --color-ink: #e8ecf7;
+  --color-ink-dim: #9aa6c4;
+  --color-ink-faint: #5f6b8a;
+
+  --color-accent: #38bdf8;
+  --color-accent-deep: #0284c7;
+  --color-gold: #fbbf24;
+  --color-rose: #fb7185;
+  --color-violet: #a78bfa;
+
+  --font-sans:
+    ui-sans-serif, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto,
+    system-ui, sans-serif;
+
+  /* Matches the bottom sheet's spring so overlays settle together. */
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* --- Safe-area utilities -------------------------------------------------
+   The iPhone's home indicator and Dynamic Island overlap a full-bleed map.
+   These pair with viewport-fit=cover in index.html, which is what makes
+   env(safe-area-inset-*) report non-zero values in the first place. */
+@utility pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 0px);
+}
+@utility pt-safe {
+  padding-top: max(env(safe-area-inset-top), 0px);
+}
+@utility px-safe {
+  padding-left: max(env(safe-area-inset-left), 0px);
+  padding-right: max(env(safe-area-inset-right), 0px);
+}
+@utility bottom-safe {
+  bottom: max(env(safe-area-inset-bottom), 0px);
+}
+@utility top-safe {
+  top: max(env(safe-area-inset-top), 0px);
+}
+
+/* Apple HIG minimum comfortable touch target. */
+@utility tap-target {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    /* Stops iOS bumping font sizes when the phone is turned sideways. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    /* 100dvh, never 100vh: iOS Safari's collapsing URL bar makes 100vh
+       overflow, and a full-screen map is exactly where that bug shows. */
+    height: 100dvh;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  body {
+    background: var(--color-void);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    /* Kills pull-to-refresh, which otherwise fires mid-pan and reloads the app. */
+    overscroll-behavior: none;
+    /* Removes the grey flash iOS paints over every tapped element. */
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Inputs at <16px make iOS Safari zoom the whole page on focus, which then
+     leaves the map at the wrong scale. 16px is the threshold. */
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+
+  button {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation; /* removes the 300ms double-tap-zoom delay */
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in oklab, var(--color-ink-faint) 50%, transparent);
+    border-radius: 999px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* Small floating chrome — the title card, timeline and icon buttons. A hint
+     of the map showing through keeps these feeling like they sit on the globe. */
+  .glass {
+    background: color-mix(in oklab, var(--color-deep) 88%, transparent);
+    backdrop-filter: blur(20px) saturate(140%);
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
+    border: 1px solid color-mix(in oklab, var(--color-ink) 10%, transparent);
+  }
+
+  /* Large reading surfaces — the bottom sheet, side panel and modals.
+     Fully opaque: the basemap is light, so even a few percent of bleed-through
+     puts street names on top of your notes. */
+  .surface {
+    background: var(--color-deep);
+    border: 1px solid color-mix(in oklab, var(--color-ink) 10%, transparent);
+  }
+}
+
+/* --- MapLibre chrome ------------------------------------------------------
+   Attribution must stay visible (it is a licence condition of the OSM data),
+   but it must not fight the app's own controls for the bottom of the screen. */
+.maplibregl-ctrl-attrib {
+  font-size: 10px;
+  background: color-mix(in oklab, var(--color-void) 78%, transparent) !important;
+  border-radius: 6px 6px 0 0;
+}
+.maplibregl-ctrl-attrib a,
+.maplibregl-ctrl-attrib {
+  color: var(--color-ink-faint) !important;
+}
+
+/* Below the app's overlays (z-20 header/controls, z-30 sheet) so it can never
+   render on top of the place panel. */
+.maplibregl-ctrl-bottom-right,
+.maplibregl-ctrl-bottom-left {
+  z-index: 5;
+}
+
+/* Lifted clear of the timeline scrubber and the home indicator. */
+.maplibregl-ctrl-bottom-right {
+  margin-bottom: calc(max(env(safe-area-inset-bottom), 0px) + 5.5rem);
+}
+@media (min-width: 768px) {
+  .maplibregl-ctrl-bottom-right {
+    margin-bottom: calc(max(env(safe-area-inset-bottom), 0px) + 4.5rem);
+  }
+}
+
+.maplibregl-canvas:focus {
+  outline: none;
+}

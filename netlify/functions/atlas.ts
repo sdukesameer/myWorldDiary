@@ -1,0 +1,73 @@
+import type { Config } from '@netlify/functions'
+import { asc } from 'drizzle-orm'
+import type { AtlasPayload } from '../../shared/types.ts'
+import { requireAuth } from '../lib/auth.ts'
+import { getDb, schema } from '../lib/db.ts'
+import { handler, json, methodNotAllowed } from '../lib/http.ts'
+
+/**
+ * The whole diary in one response.
+ *
+ * Even a lifetime of travel is only a few hundred KB, so the client fetches
+ * this once and then does all zooming, tier switching, filtering and timeline
+ * scrubbing locally. That is what keeps the globe responsive on a phone over
+ * mobile data — panning never touches the network.
+ */
+export default handler(async (req: Request) => {
+  if (req.method !== 'GET') return methodNotAllowed(['GET'])
+
+  // The diary is private: an unauthenticated read must reveal nothing at all.
+  const denied = await requireAuth(req)
+  if (denied) return denied
+
+  const db = getDb()
+
+  const [places, visits, trips] = await Promise.all([
+    db.select().from(schema.places),
+    db.select().from(schema.visits).orderBy(asc(schema.visits.visitedOn)),
+    db.select().from(schema.trips).orderBy(asc(schema.trips.startDate)),
+  ])
+
+  const payload: AtlasPayload = {
+    places: places.map((p) => ({
+      id: p.id,
+      name: p.name,
+      kind: p.kind,
+      parentId: p.parentId,
+      lat: p.lat,
+      lng: p.lng,
+      countryCode: p.countryCode,
+      countryName: p.countryName,
+      cityName: p.cityName,
+      photoUrl: p.photoUrl,
+      photoAttribution: p.photoAttribution,
+      photoSource: p.photoSource ?? null,
+    })),
+    visits: visits.map((v) => ({
+      id: v.id,
+      placeId: v.placeId,
+      tripId: v.tripId,
+      visitedOn: v.visitedOn,
+      endedOn: v.endedOn,
+      precision: v.precision,
+      title: v.title,
+      notes: v.notes,
+      rating: v.rating,
+      tags: v.tags ?? [],
+      source: v.source,
+    })),
+    trips: trips.map((t) => ({
+      id: t.id,
+      title: t.title,
+      startDate: t.startDate,
+      endDate: t.endDate,
+      notes: t.notes,
+      color: t.color,
+    })),
+    generatedAt: Date.now(),
+  }
+
+  return json(payload)
+})
+
+export const config: Config = { path: '/api/atlas' }

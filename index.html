@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+
+    <!-- viewport-fit=cover is what makes env(safe-area-inset-*) report real
+         values on the iPhone's notch/Dynamic Island and home indicator.
+         user-scalable=no is honoured on Android; iOS has ignored it since
+         iOS 10, so pinch containment there is done with touch-action + a
+         gesturestart preventDefault in src/lib/viewport.ts. -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+
+    <title>myWorldDiary</title>
+    <meta name="description" content="Every place I have ever been, on a globe." />
+
+    <!-- Add to Home Screen: launches fullscreen with no Safari chrome. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="World Diary" />
+    <!-- black-translucent lets the globe run edge-to-edge under the status bar. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#0b1020" />
+    <meta name="color-scheme" content="dark" />
+
+    <!-- Personal diary: never index it, even though it is passcode-gated. -->
+    <meta name="robots" content="noindex, nofollow" />
+
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
