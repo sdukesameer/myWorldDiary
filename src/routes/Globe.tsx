@@ -15,6 +15,7 @@ import { UnauthorizedError, api } from '@/lib/api'
 import ThemeToggle from '@/components/ThemeToggle'
 import BulkImport from '@/components/BulkImport'
 import TagFilter from '@/components/TagFilter'
+import PlaceSearch from '@/components/PlaceSearch'
 import { filterIndexByTag, buildGeo } from '@/lib/atlas'
 import { maybeShowOnThisDay } from '@/lib/notify'
 import type { ResolvedTheme, ThemeChoice } from '@/lib/theme'
@@ -24,6 +25,7 @@ import {
   IconPassport,
   IconPlus,
   IconRoute,
+  IconSearch,
   IconSpinner,
   IconTable,
 } from '@/components/icons'
@@ -64,6 +66,7 @@ export default function GlobeRoute({
   const [form, setForm] = useState<PlaceFormInitial | null>(null)
   const [importing, setImporting] = useState(false)
   const [tag, setTag] = useState<string | null>(null)
+  const [searching, setSearching] = useState(false)
 
   // A lapsed session should land on the passcode screen, not an error toast.
   useEffect(() => {
@@ -192,6 +195,21 @@ export default function GlobeRoute({
 
   const knownTags = useMemo(() => tagCounts.map((t) => t.tag), [tagCounts])
 
+  // Cmd/Ctrl-K and "/" open search, which is what every other app on the machine
+  // has trained your hands to expect.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      const typing = target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
+      if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !typing)) {
+        e.preventDefault()
+        setSearching(true)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   // A tag that stops existing (its last entry deleted or retagged) must not leave
   // the globe filtered to nothing with no way back.
   useEffect(() => {
@@ -308,6 +326,26 @@ export default function GlobeRoute({
         </div>
       </header>
 
+      {/* --- search ---
+          A second row rather than squeezed into the header: a search field needs
+          width, and four 48px buttons plus the wordmark already fill a phone's
+          first row. It stays out of the way while the detail sheet is open. */}
+      <div
+        className={`pointer-events-none absolute inset-x-0 top-16 z-20 flex px-3 pt-safe px-safe transition-opacity duration-200 ${
+          selected && !isDesktop ? 'opacity-0' : 'opacity-100'
+        }`}
+        style={{ paddingRight: isDesktop && selected ? PANEL_WIDTH : undefined }}
+      >
+        <button
+          onClick={() => setSearching(true)}
+          aria-label="Search places"
+          className="glass pointer-events-auto flex h-11 w-full max-w-sm items-center gap-2.5 rounded-xl px-3.5 text-left text-ink-faint active:scale-[0.99]"
+        >
+          <IconSearch size={20} />
+          <span className="truncate text-sm">Search your places, or somewhere new</span>
+        </button>
+      </div>
+
       {/* --- empty state --- */}
       {isEmpty && (
         <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center px-8">
@@ -417,6 +455,30 @@ export default function GlobeRoute({
           onSaved={() => {
             setForm(null)
             refresh()
+          }}
+        />
+      )}
+
+      {searching && (
+        <PlaceSearch
+          index={index}
+          onClose={() => setSearching(false)}
+          onPickExisting={(place) => {
+            setSearching(false)
+            // Clearing the tag filter first, or the place you just searched for
+            // could be filtered out of the very view you are being sent to.
+            setTag(null)
+            select({
+              tier: 'spot',
+              id: place.id,
+              name: place.name,
+              lng: place.lng,
+              lat: place.lat,
+            })
+          }}
+          onPickNew={(hit) => {
+            setSearching(false)
+            setForm({ geocoded: hit })
           }}
         />
       )}

@@ -52,15 +52,25 @@
    The iPhone's home indicator and Dynamic Island overlap a full-bleed map.
    These pair with viewport-fit=cover in index.html, which is what makes
    env(safe-area-inset-*) report non-zero values in the first place. */
+/* Safe-area padding, with a floor.
+
+   These are always written next to a normal padding utility (`p-3 px-safe`), and
+   they *override* it rather than adding to it — so with a floor of 0px, anything
+   without a notch or home indicator got zero. On a desktop browser and on any
+   Android without insets that put the floating chrome flush against the screen
+   edges and left the bottom of every sheet touching its own border.
+
+   The floor is 1rem, which is the padding those call sites were asking for
+   anyway; a notched device still gets more, because the inset is larger. */
 @utility pb-safe {
-  padding-bottom: max(env(safe-area-inset-bottom), 0px);
+  padding-bottom: max(env(safe-area-inset-bottom), 1rem);
 }
 @utility pt-safe {
-  padding-top: max(env(safe-area-inset-top), 0px);
+  padding-top: max(env(safe-area-inset-top), 1rem);
 }
 @utility px-safe {
-  padding-left: max(env(safe-area-inset-left), 0px);
-  padding-right: max(env(safe-area-inset-right), 0px);
+  padding-left: max(env(safe-area-inset-left), 1rem);
+  padding-right: max(env(safe-area-inset-right), 1rem);
 }
 @utility bottom-safe {
   bottom: max(env(safe-area-inset-bottom), 0px);

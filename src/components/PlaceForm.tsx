@@ -10,6 +10,14 @@ export interface PlaceFormInitial {
   place?: AtlasPlace
   /** Creating from a pin dropped on the map. */
   coordinate?: { lng: number; lat: number }
+  /**
+   * Creating from a geocoder hit — the search bar's "add somewhere new".
+   *
+   * Distinct from `place` because that carries an id and means "a place already
+   * in the diary"; this one has no row yet, so `upsertPlace` must be allowed to
+   * create it rather than being handed an id that does not exist.
+   */
+  geocoded?: GeocodeResult
 }
 
 interface PlaceFormProps {
@@ -73,7 +81,9 @@ export default function PlaceForm({
           osmId: null,
           existingId: initial.place.id,
         }
-      : null,
+      : // A geocoder hit is already exactly the shape of `Chosen`, minus the id it
+        // does not have yet.
+        (initial.geocoded ?? null),
   )
 
   const [query, setQuery] = useState('')

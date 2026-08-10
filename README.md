@@ -43,6 +43,7 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 | 🔖 **Wishlist** | Pin somewhere you want to go; one tap turns it into a memory once you have been |
 | 🖼️ **Page by page** | The passport as a photo album — one place per page, prev/next, by year or by trip |
 | 🗂️ **Spreadsheet import** | A CSV of names and dates; coordinates looked up and every row reviewed first |
+| 🔎 **Search** | One box for your own places *and* somewhere new — `⌘K` or `/`, Enter to open |
 | 🏷️ **Tag filter** | Show only `#beach` — the pins, the arcs and the timeline all narrow with it |
 | ☑️ **Bulk edit** | Tick entries in the passport and delete the lot in one go |
 | 🔔 **On this day** | An opt-in reminder when today is the anniversary of somewhere you went |
@@ -509,11 +510,11 @@ renamed to `VITE_*`. Move it back behind the API.
 src/
   components/   MapGlobe, BottomSheet, PlacePanel, PlaceForm, TimelineScrubber,
                 PasscodeGate, ImportReview, BulkImport, PassportPages,
-                Settings, TagFilter, ThemeToggle, icons
+                PlaceSearch, Settings, TagFilter, ThemeToggle, icons
   lib/          atlas (GeoJSON + tier aggregation)  geo (haversine, bowed arcs)
                 layers (MapLibre specs, per theme)  viewport (iOS gestures, DPR)
-                csv (parser + fuzzy dates)  continents  theme  tags  trips
-                notify  api  takeout  pwa
+                csv (parser + fuzzy dates)  continents  search  tags  trips
+                theme  notify  api  takeout  pwa
   routes/       Globe  Passport
   hooks/        useAtlas  useIsDesktop  useTheme
 
