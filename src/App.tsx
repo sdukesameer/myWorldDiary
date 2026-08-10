@@ -3,6 +3,7 @@ import { Route, Routes } from 'react-router-dom'
 import PasscodeGate from '@/components/PasscodeGate'
 import GlobeRoute from '@/routes/Globe'
 import PassportRoute from '@/routes/Passport'
+import YearReviewRoute from '@/routes/YearReview'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { clearCachedDiary } from '@/lib/pwa'
@@ -74,6 +75,7 @@ export default function App() {
     <Routes>
       <Route path="/" element={<GlobeRoute onLocked={onLocked} {...themeProps} />} />
       <Route path="/passport" element={<PassportRoute onLocked={onLocked} {...themeProps} />} />
+      <Route path="/year/:year" element={<YearReviewRoute onLocked={onLocked} />} />
       <Route path="*" element={<GlobeRoute onLocked={onLocked} {...themeProps} />} />
     </Routes>
   )

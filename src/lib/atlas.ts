@@ -191,8 +191,15 @@ function feature(
   return { type: 'Feature', geometry: { type: 'Point', coordinates: [lng, lat] }, properties }
 }
 
+export interface IndexFilter {
+  /** Keep only visits carrying this tag. */
+  tag?: string | null
+  /** Drop these visit ids — used to hide an entry pending an undoable delete. */
+  hideVisitIds?: ReadonlySet<string>
+}
+
 /**
- * Narrows an index to the visits carrying a given tag.
+ * Narrows an index.
  *
  * A whole new index rather than a filter passed down to the renderer: every tier
  * aggregate, every arc and every total is derived from `visits`, so filtering at
@@ -204,10 +211,13 @@ function feature(
  * intend to go because it does not match a tag about where you have been would be
  * the wrong answer.
  */
-export function filterIndexByTag(index: AtlasIndex, tag: string | null): AtlasIndex {
-  if (!tag) return index
+export function filterIndex(index: AtlasIndex, filter: IndexFilter): AtlasIndex {
+  const { tag, hideVisitIds } = filter
+  if (!tag && !hideVisitIds?.size) return index
 
-  const visits = index.payload.visits.filter((v) => v.tags.includes(tag))
+  const visits = index.payload.visits.filter(
+    (v) => (!tag || v.tags.includes(tag)) && !hideVisitIds?.has(v.id),
+  )
   if (visits.length === index.payload.visits.length) return index
 
   // Only the places those visits point at, so no empty dot is left behind.
@@ -219,6 +229,90 @@ export function filterIndexByTag(index: AtlasIndex, tag: string | null): AtlasIn
     visits,
     places: index.payload.places.filter((p) => keep.has(p.id)),
   })
+}
+
+/**
+ * Where you keep coming back to — the city with the most visits.
+ *
+ * Used as the origin for "4,142 km from home". Inferred rather than configured
+ * because asking someone to nominate a home city is a settings screen nobody
+ * fills in, and the answer is already in the data. Its coordinate is the centroid
+ * of the places you visited there, not the city's official centre.
+ */
+export interface HomeCity {
+  name: string
+  countryCode: string | null
+  visits: number
+  lng: number
+  lat: number
+}
+
+export function homeCity(index: AtlasIndex): HomeCity | null {
+  const buckets = new Map<
+    string,
+    { name: string; countryCode: string | null; visits: number; points: LngLat[] }
+  >()
+
+  for (const place of index.payload.places) {
+    if (!place.cityName) continue
+    const visits = index.visitsByPlace.get(place.id)?.length ?? 0
+    if (!visits) continue
+
+    const key = `${place.countryCode ?? '??'}:${place.cityName}`
+    const bucket = buckets.get(key)
+    if (bucket) {
+      bucket.visits += visits
+      bucket.points.push({ lng: place.lng, lat: place.lat })
+    } else {
+      buckets.set(key, {
+        name: place.cityName,
+        countryCode: place.countryCode,
+        visits,
+        points: [{ lng: place.lng, lat: place.lat }],
+      })
+    }
+  }
+
+  // Two cities tied on visits is a coin flip, so the name breaks it — that keeps
+  // "home" stable across reloads instead of flickering between them.
+  const best = [...buckets.values()].sort(
+    (a, b) => b.visits - a.visits || a.name.localeCompare(b.name),
+  )[0]
+  if (!best) return null
+
+  const centre = centroid(best.points)
+  return {
+    name: best.name,
+    countryCode: best.countryCode,
+    visits: best.visits,
+    lng: centre.lng,
+    lat: centre.lat,
+  }
+}
+
+/**
+ * Wishlist places within `radiusKm` of a coordinate.
+ *
+ * The point of this is the small jolt of "you were 12 km from Petra" — which only
+ * lands if the radius is tight enough that it was genuinely within reach. Beyond a
+ * few hundred kilometres it stops being a near miss and becomes trivia.
+ */
+export function wishesNear(
+  index: AtlasIndex,
+  at: LngLat,
+  radiusKm = 250,
+): { placeId: string; wishId: string; name: string; km: number }[] {
+  const out: { placeId: string; wishId: string; name: string; km: number }[] = []
+
+  for (const wish of index.payload.wishes) {
+    const place = index.placesById.get(wish.placeId)
+    if (!place) continue
+    const km = haversineKm(at, { lng: place.lng, lat: place.lat })
+    if (km > radiusKm) continue
+    out.push({ placeId: place.id, wishId: wish.id, name: place.name, km })
+  }
+
+  return out.sort((a, b) => a.km - b.km)
 }
 
 export function buildGeo(index: AtlasIndex): AtlasGeo {

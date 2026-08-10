@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import PassportPages from '@/components/PassportPages'
 import Settings from '@/components/Settings'
@@ -343,7 +343,27 @@ export default function PassportRoute({
             for: the numbers tell you how far, the pages tell you what it was. */}
         <PassportPages index={index} />
 
-        {stats.years.length > 1 && <YearChart years={stats.years} />}
+        {stats.years.length > 0 && <YearChart years={stats.years} />}
+
+        {/* Straight into a single year. The chart above is tappable too, but a bar
+            is not an obvious link and the years you want are usually the recent
+            ones — so they get a row of their own. */}
+        <section>
+          <h2 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Year in review</h2>
+          <div className="flex flex-wrap gap-2">
+            {[...stats.years].reverse().map(({ year, count }) => (
+              <Link
+                key={year}
+                to={`/year/${year}`}
+                className="flex items-center gap-2 rounded-xl bg-slate-veil/60 px-3.5 py-2.5 active:bg-slate-veil"
+              >
+                <span className="font-medium">{year}</span>
+                <span className="text-[12px] text-ink-faint">{count}</span>
+                <IconChevronRight size={16} />
+              </Link>
+            ))}
+          </div>
+        </section>
 
         {stats.wishes.length > 0 && (
           <section>
@@ -671,6 +691,7 @@ export default function PassportRoute({
  */
 function YearChart({ years }: { years: { year: number; count: number }[] }) {
   const [active, setActive] = useState<number | null>(null)
+  const navigate = useNavigate()
   const max = Math.max(...years.map((y) => y.count))
   const peak = years.reduce((best, y) => (y.count > best.count ? y : best), years[0]!)
   const shown = active !== null ? years.find((y) => y.year === active) : null
@@ -682,7 +703,7 @@ function YearChart({ years }: { years: { year: number; count: number }[] }) {
         {/* One readout, always in the same place, so a value never covers a bar. */}
         <p className="text-[12px] text-ink-dim" aria-live="polite">
           {shown
-            ? `${shown.year} · ${shown.count} visit${shown.count === 1 ? '' : 's'}`
+            ? `${shown.year} · ${shown.count} visit${shown.count === 1 ? '' : 's'} — tap for the year`
             : `peak ${peak.year} · ${peak.count}`}
         </p>
       </div>
@@ -698,13 +719,14 @@ function YearChart({ years }: { years: { year: number; count: number }[] }) {
             onMouseEnter={() => setActive(year)}
             onFocus={() => setActive(year)}
             onBlur={() => setActive(null)}
-            onClick={() => setActive((prev) => (prev === year ? null : year))}
+            onClick={() => navigate(`/year/${year}`)}
             // The hit target is the full column height, not just the bar, so a
             // thin year is still tappable with a thumb. Capped in width because
             // flex-1 alone turns a two-year diary into two enormous slabs that
             // read as a broken chart rather than as data.
             className="group relative flex h-full min-w-0 max-w-14 flex-1 items-end"
-            aria-label={`${year}: ${count} visit${count === 1 ? '' : 's'}`}
+            aria-label={`${year} in review: ${count} visit${count === 1 ? '' : 's'}`}
+            title={`${year} in review`}
           >
             <span
               className={`w-full rounded-t-[4px] transition-colors ${

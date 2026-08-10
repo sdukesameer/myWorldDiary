@@ -58,7 +58,15 @@ export default handler(async (req: Request) => {
   if (!q) return fail(422, 'invalid_input', 'Provide ?q= or ?lat=&lng=')
   if (q.length < 2) return json({ results: [] })
 
-  return json({ results: await search(q, 8) })
+  // `?in=IN,AE,SG` — the countries already in the diary, used as a ranking
+  // tiebreak. Capped and shape-checked because it arrives from the client.
+  const preferred = (url.searchParams.get('in') ?? '')
+    .split(',')
+    .map((c) => c.trim().toUpperCase())
+    .filter((c) => /^[A-Z]{2}$/.test(c))
+    .slice(0, 30)
+
+  return json({ results: await search(q, 8, preferred) })
 })
 
 export const config: Config = { path: '/api/geocode' }

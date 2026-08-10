@@ -88,15 +88,110 @@ async function fetchJson(url: string, signal: AbortSignal): Promise<unknown> {
   return res.json()
 }
 
-/** Forward geocode: free text -> ranked candidates. */
-export async function search(query: string, limit = 8): Promise<GeocodeResult[]> {
+/**
+ * How much a kind of OSM feature looks like somewhere you would write about.
+ *
+ * Photon ranks by its own relevance model, which is not this one. Searching
+ * "Machu Picchu" put a `natural=peak` in Washington State above the
+ * `place=locality` in Peru — both exact name matches, so name similarity cannot
+ * separate them. What separates them is what kind of thing they are: a travel
+ * diary is about destinations, and a street or a railway platform that happens to
+ * carry a famous name is almost never the one you meant.
+ *
+ * Keyed on Photon's `osm_key`, with a few `osm_value` exceptions.
+ */
+const CLASS_SCORE: Record<string, number> = {
+  historic: 60,
+  tourism: 58,
+  place: 55,
+  leisure: 45,
+  natural: 40,
+  amenity: 30,
+  building: 18,
+  shop: 15,
+  office: 12,
+  aeroway: 12,
+  railway: 10,
+  // A road named after a landmark is the classic false positive.
+  highway: 2,
+}
+
+/** Photon's own coarse `type`, which mostly tracks administrative scale. */
+const TYPE_SCORE: Record<string, number> = {
+  country: 30,
+  state: 24,
+  county: 18,
+  city: 24,
+  district: 16,
+  locality: 18,
+  other: 10,
+  street: 1,
+  house: 6,
+}
+
+const fold = (value: string) =>
+  value
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .trim()
+    .toLowerCase()
+
+/**
+ * Reorders Photon's candidates for a travel diary.
+ *
+ * Preferred countries come from the caller — the countries already in the diary.
+ * Somewhere you have been before is a better guess than somewhere you have not,
+ * and it costs nothing to say so; it is a tiebreak, never enough on its own to
+ * outrank a much more significant feature elsewhere.
+ */
+function scoreFeature(f: PhotonFeature, folded: string, preferred: Set<string>): number {
+  const p = f.properties ?? {}
+  let score = 0
+
+  const name = p.name ? fold(p.name) : ''
+  if (name === folded) score += 45
+  else if (name.startsWith(folded)) score += 20
+
+  score += CLASS_SCORE[p.osm_key ?? ''] ?? 20
+  score += TYPE_SCORE[p.type ?? 'other'] ?? 10
+
+  // A peak or dam is a real destination; a residential street is not, whatever
+  // its key says.
+  if (p.osm_value === 'residential' || p.osm_value === 'platform') score -= 25
+
+  if (p.countrycode && preferred.has(p.countrycode.toUpperCase())) score += 25
+
+  return score
+}
+
+/** Forward geocode: free text -> candidates, ranked for a travel diary. */
+export async function search(
+  query: string,
+  limit = 8,
+  preferredCountries: string[] = [],
+): Promise<GeocodeResult[]> {
   const signal = AbortSignal.timeout(8000)
-  const url = `${PHOTON}/api/?q=${encodeURIComponent(query)}&limit=${limit}`
+  // Over-fetch so the re-ranking has something to promote from: the answer we
+  // want is sometimes Photon's fifth result.
+  const fetchLimit = Math.min(Math.max(limit * 2, 10), 20)
+  const url = `${PHOTON}/api/?q=${encodeURIComponent(query)}&limit=${fetchLimit}`
 
   try {
     const data = (await fetchJson(url, signal)) as { features?: PhotonFeature[] }
-    const results = (data.features ?? []).map(fromPhoton).filter((r): r is GeocodeResult => !!r)
-    if (results.length) return results
+    const features = data.features ?? []
+    if (features.length) {
+      const folded = fold(query)
+      const preferred = new Set(preferredCountries.map((c) => c.toUpperCase()))
+      const ranked = features
+        .map((f, i) => ({ f, i, score: scoreFeature(f, folded, preferred) }))
+        // Photon's own order breaks ties, so an equal-scoring pair keeps the
+        // upstream relevance rather than being shuffled arbitrarily.
+        .sort((a, b) => b.score - a.score || a.i - b.i)
+        .map((entry) => fromPhoton(entry.f))
+        .filter((r): r is GeocodeResult => !!r)
+        .slice(0, limit)
+      if (ranked.length) return ranked
+    }
   } catch (err) {
     console.warn('[geocode] photon search failed, falling back to nominatim', err)
   }

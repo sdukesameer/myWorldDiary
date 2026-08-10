@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import type { AtlasPlace, AtlasTrip, AtlasVisit } from '@shared/types'
-import type { AtlasIndex } from '@/lib/atlas'
-import { formatVisitRange } from '@/lib/atlas'
-import { flagEmoji } from '@/lib/geo'
+import type { AtlasIndex, HomeCity } from '@/lib/atlas'
+import { formatVisitRange, homeCity, wishesNear } from '@/lib/atlas'
+import { flagEmoji, formatKm, haversineKm } from '@/lib/geo'
 import { api } from '@/lib/api'
 import {
   IconBookmark,
@@ -71,6 +72,10 @@ export default function PlacePanel({
         place={place}
         visits={index.visitsByPlace.get(place.id) ?? []}
         trips={index.tripsById}
+        home={homeCity(index)}
+        nearbyWishes={wishesNear(index, { lng: place.lng, lat: place.lat }).filter(
+          (w) => w.placeId !== place.id,
+        )}
         onEditVisit={onEditVisit}
         onDeleteVisit={onDeleteVisit}
         onClose={onClose}
@@ -167,6 +172,8 @@ function SpotDetail({
   place,
   visits,
   trips,
+  home,
+  nearbyWishes,
   onEditVisit,
   onDeleteVisit,
   onClose,
@@ -174,6 +181,9 @@ function SpotDetail({
   place: AtlasPlace
   visits: AtlasVisit[]
   trips: Map<string, AtlasTrip>
+  /** Inferred from the data — the city you return to most. */
+  home: HomeCity | null
+  nearbyWishes: { placeId: string; wishId: string; name: string; km: number }[]
   onEditVisit: (v: AtlasVisit) => void
   onDeleteVisit: (v: AtlasVisit) => void
   onClose: () => void
@@ -211,6 +221,12 @@ function SpotDetail({
     [visits],
   )
 
+  const fromHome = useMemo(
+    () =>
+      home ? haversineKm({ lng: home.lng, lat: home.lat }, { lng: place.lng, lat: place.lat }) : null,
+    [home, place.lng, place.lat],
+  )
+
   return (
     <div className="relative">
       <CloseButton onClose={onClose} />
@@ -243,9 +259,42 @@ function SpotDetail({
       )}
 
       <div className="space-y-3 p-4">
-        <p className="text-xs tracking-wide text-ink-faint uppercase">
-          {ordered.length === 1 ? '1 visit' : `${ordered.length} visits`}
-        </p>
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <p className="text-xs tracking-wide text-ink-faint uppercase">
+            {ordered.length === 1 ? '1 visit' : `${ordered.length} visits`}
+          </p>
+          {/* Distance from the city you come back to most. Skipped when this *is*
+              that city, where "3 km from Jaipur" says nothing. */}
+          {home && fromHome !== null && fromHome > 25 && (
+            <p className="text-xs text-ink-faint">
+              · {formatKm(fromHome)} from {home.name}
+            </p>
+          )}
+        </div>
+
+        {/* The near miss. Worth surfacing precisely because you cannot act on it
+            from a list — you only ever notice it standing next to the place. */}
+        {nearbyWishes.length > 0 && (
+          <div className="rounded-xl border border-violet/25 bg-violet/5 p-3">
+            <p className="flex items-center gap-1.5 text-[11px] tracking-wide text-violet uppercase">
+              <IconBookmark size={13} />
+              On your wishlist, nearby
+            </p>
+            <ul className="mt-1.5 space-y-1">
+              {nearbyWishes.slice(0, 3).map((w) => (
+                <li key={w.wishId} className="text-sm">
+                  You were <span className="font-medium">{formatKm(w.km)}</span> from{' '}
+                  <Link
+                    to={`/?wish=${w.wishId}`}
+                    className="font-medium text-violet underline-offset-2 hover:underline"
+                  >
+                    {w.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {ordered.map((visit) => (
           <article key={visit.id} className="rounded-xl bg-void/40 p-3.5">

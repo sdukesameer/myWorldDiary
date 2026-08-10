@@ -16,6 +16,8 @@ import {
 
 interface PlaceSearchProps {
   index: AtlasIndex
+  /** Countries already in the diary; the server uses them to break ranking ties. */
+  preferredCountries?: string[]
   onClose: () => void
   /** Somewhere already in the diary: fly there and open it. */
   onPickExisting: (place: AtlasPlace) => void
@@ -43,6 +45,7 @@ type Row =
  */
 export default function PlaceSearch({
   index,
+  preferredCountries,
   onClose,
   onPickExisting,
   onPickNew,
@@ -77,7 +80,7 @@ export default function PlaceSearch({
     setSearching(true)
     const timer = window.setTimeout(() => {
       api
-        .geocode(q, controller.signal)
+        .geocode(q, controller.signal, preferredCountries)
         .then((r) => {
           if (controller.signal.aborted) return
           // Anything already saved is shown as a memory above, not offered again.
@@ -97,7 +100,7 @@ export default function PlaceSearch({
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [query, known])
+  }, [query, known, preferredCountries])
 
   const rows: Row[] = useMemo(
     () => [

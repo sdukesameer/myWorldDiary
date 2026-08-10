@@ -120,8 +120,16 @@ export const api = {
   deleteTrip: (id: string) =>
     request<{ deleted: string }>(`/api/trips/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
-  geocode: (query: string, signal?: AbortSignal) =>
-    request<{ results: GeocodeResult[] }>(`/api/geocode?q=${encodeURIComponent(query)}`, { signal }),
+  /**
+   * `preferredCountries` are the ones already in the diary. They only break ties
+   * in the server's ranking, but they are what makes searching for a place in a
+   * country you travel to often land on the right one.
+   */
+  geocode: (query: string, signal?: AbortSignal, preferredCountries?: string[]) => {
+    const q = new URLSearchParams({ q: query })
+    if (preferredCountries?.length) q.set('in', preferredCountries.join(','))
+    return request<{ results: GeocodeResult[] }>(`/api/geocode?${q}`, { signal })
+  },
 
   reverseGeocode: (lat: number, lng: number, signal?: AbortSignal) =>
     request<{ results: GeocodeResult[] }>(`/api/geocode?lat=${lat}&lng=${lng}`, { signal }),

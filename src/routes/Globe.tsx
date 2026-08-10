@@ -16,7 +16,8 @@ import ThemeToggle from '@/components/ThemeToggle'
 import BulkImport from '@/components/BulkImport'
 import TagFilter from '@/components/TagFilter'
 import PlaceSearch from '@/components/PlaceSearch'
-import { filterIndexByTag, buildGeo } from '@/lib/atlas'
+import { filterIndex, buildGeo } from '@/lib/atlas'
+import Toast from '@/components/Toast'
 import { maybeShowOnThisDay } from '@/lib/notify'
 import type { ResolvedTheme, ThemeChoice } from '@/lib/theme'
 import {
@@ -67,6 +68,15 @@ export default function GlobeRoute({
   const [importing, setImporting] = useState(false)
   const [tag, setTag] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
+  /**
+   * An entry deleted a moment ago, still recoverable.
+   *
+   * It is hidden from the view immediately and only actually deleted when the
+   * toast expires. That is the opposite way round from a confirmation dialog,
+   * which asks you to be certain before you can possibly know — here the entry
+   * appears to be gone at once, and taking it back is one tap.
+   */
+  const [pendingDelete, setPendingDelete] = useState<AtlasVisit | null>(null)
 
   // A lapsed session should land on the passcode screen, not an error toast.
   useEffect(() => {
@@ -119,19 +129,49 @@ export default function GlobeRoute({
     queryClient.invalidateQueries({ queryKey: ATLAS_KEY })
   }, [queryClient])
 
+  /** Hides the entry and starts the undo window. Nothing is sent yet. */
   const onDeleteVisit = useCallback(
-    async (visit: AtlasVisit) => {
-      if (!window.confirm('Delete this entry? This cannot be undone.')) return
-      try {
-        await api.deleteVisit(visit.id)
-        select(null)
-        refresh()
-      } catch (err) {
-        if (err instanceof UnauthorizedError) onLocked()
-      }
+    (visit: AtlasVisit) => {
+      // Committing any delete already waiting keeps this to one pending entry,
+      // which is what lets the toast say exactly what it is about.
+      setPendingDelete((previous) => {
+        if (previous) void api.deleteVisit(previous.id).catch(() => {})
+        return visit
+      })
+      select(null)
     },
-    [refresh, select, onLocked],
+    [select],
   )
+
+  /** The undo window closed: actually delete it. */
+  const commitDelete = useCallback(async () => {
+    const visit = pendingDelete
+    setPendingDelete(null)
+    if (!visit) return
+    try {
+      await api.deleteVisit(visit.id)
+      refresh()
+    } catch (err) {
+      if (err instanceof UnauthorizedError) onLocked()
+      // Any other failure means the row is still there, and the refresh below
+      // brings it back into view rather than leaving it invisible but present.
+      else refresh()
+    }
+  }, [pendingDelete, refresh, onLocked])
+
+  /** Nothing was ever sent, so taking it back is just forgetting the intent. */
+  const undoDelete = useCallback(() => setPendingDelete(null), [])
+
+  // Leaving the page must not silently cancel a delete the user asked for.
+  useEffect(() => {
+    if (!pendingDelete) return
+    const id = pendingDelete.id
+    const flush = () => {
+      void api.deleteVisit(id).catch(() => {})
+    }
+    window.addEventListener('pagehide', flush)
+    return () => window.removeEventListener('pagehide', flush)
+  }, [pendingDelete])
 
   const closeSheet = useCallback(() => select(null), [select])
 
@@ -195,6 +235,18 @@ export default function GlobeRoute({
 
   const knownTags = useMemo(() => tagCounts.map((t) => t.tag), [tagCounts])
 
+  /** Countries already in the diary — a ranking hint for the place search. */
+  const visitedCountries = useMemo(() => {
+    if (!index) return []
+    return [
+      ...new Set(
+        index.payload.places
+          .map((p) => p.countryCode)
+          .filter((c): c is string => Boolean(c)),
+      ),
+    ]
+  }, [index])
+
   // Cmd/Ctrl-K and "/" open search, which is what every other app on the machine
   // has trained your hands to expect.
   useEffect(() => {
@@ -223,8 +275,20 @@ export default function GlobeRoute({
    * bubbles, the arcs and the timeline years all describe the filtered set for
    * free — they are all derived from `visits`.
    */
-  const view = useMemo(() => (index ? filterIndexByTag(index, tag) : null), [index, tag])
-  const viewGeo = useMemo(() => (view && tag ? buildGeo(view) : geo), [view, tag, geo])
+  const hidden = useMemo(
+    () => (pendingDelete ? new Set([pendingDelete.id]) : undefined),
+    [pendingDelete],
+  )
+  const view = useMemo(
+    () => (index ? filterIndex(index, { tag, hideVisitIds: hidden }) : null),
+    [index, tag, hidden],
+  )
+  // Rebuilt only when something is actually filtered; otherwise the cached geo
+  // from the query is reused untouched.
+  const viewGeo = useMemo(
+    () => (view && view !== index ? buildGeo(view) : geo),
+    [view, index, geo],
+  )
 
   // "On this day", once per day, if it is switched on in settings.
   useEffect(() => {
@@ -406,7 +470,7 @@ export default function GlobeRoute({
 
         <TagFilter tags={tagCounts} active={tag} onChange={setTag} />
 
-        {view.years.length > 1 && (
+        {view.years.length >= 1 && (
           <div className="min-w-0 flex-1">
             <TimelineScrubber years={view.years} value={timeCutoff} onChange={setTimeCutoff} />
           </div>
@@ -462,6 +526,7 @@ export default function GlobeRoute({
       {searching && (
         <PlaceSearch
           index={index}
+          preferredCountries={visitedCountries}
           onClose={() => setSearching(false)}
           onPickExisting={(place) => {
             setSearching(false)
@@ -480,6 +545,15 @@ export default function GlobeRoute({
             setSearching(false)
             setForm({ geocoded: hit })
           }}
+        />
+      )}
+
+      {pendingDelete && (
+        <Toast
+          message={`Deleted “${index.placesById.get(pendingDelete.placeId)?.name ?? 'that entry'}”`}
+          actionLabel="Undo"
+          onAction={undoDelete}
+          onExpire={commitDelete}
         />
       )}
 

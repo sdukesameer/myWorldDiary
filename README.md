@@ -47,6 +47,8 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 | 🏷️ **Tag filter** | Show only `#beach` — the pins, the arcs and the timeline all narrow with it |
 | ☑️ **Bulk edit** | Tick entries in the passport and delete the lot in one go |
 | 🔔 **On this day** | An opt-in reminder when today is the anniversary of somewhere you went |
+| 📅 **Year in review** | One page per year: its arcs drawn as SVG, countries first visited, busiest month |
+| ↩️ **Undoable deletes** | Deleting an entry hides it and offers Undo for five seconds instead of asking first |
 | 🛂 **Passport** | Countries, cities, kilometres travelled, % of the world, flags collected, "on this day" |
 | 📷 **Photos** | Found automatically from Wikimedia, or paste your own link. No image files are ever stored |
 | 📥 **Takeout import** | Backfill years of travel from your Google Photos location metadata |
@@ -510,12 +512,12 @@ renamed to `VITE_*`. Move it back behind the API.
 src/
   components/   MapGlobe, BottomSheet, PlacePanel, PlaceForm, TimelineScrubber,
                 PasscodeGate, ImportReview, BulkImport, PassportPages,
-                PlaceSearch, Settings, TagFilter, ThemeToggle, icons
+                PlaceSearch, Settings, TagFilter, ThemeToggle, Toast, icons
   lib/          atlas (GeoJSON + tier aggregation)  geo (haversine, bowed arcs)
                 layers (MapLibre specs, per theme)  viewport (iOS gestures, DPR)
                 csv (parser + fuzzy dates)  continents  search  tags  trips
                 theme  notify  api  takeout  pwa
-  routes/       Globe  Passport
+  routes/       Globe  Passport  YearReview
   hooks/        useAtlas  useIsDesktop  useTheme
 
 netlify/

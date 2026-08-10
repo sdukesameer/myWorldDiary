@@ -648,6 +648,25 @@ export default function PlaceForm({
               />
             )}
 
+            {/* --- the escape hatch ---
+                Requiring a date is the single biggest reason a travel log gets
+                abandoned: you remember the place perfectly and the date not at
+                all, and rather than invent one you close the form. This records
+                what you actually know — the year — and says so in the entry
+                instead of pretending to a day. */}
+            {precision !== 'year' && (
+              <button
+                type="button"
+                onClick={() => {
+                  changePrecision('year')
+                  setVisitedOn(`${thisYear}-01-01`)
+                }}
+                className="mt-2 w-full rounded-xl border border-dashed border-line px-3.5 py-2.5 text-sm text-ink-dim active:bg-raise"
+              >
+                I don&apos;t remember when — just record the year
+              </button>
+            )}
+
             {/* A single day is the only precision where an end date says
                 anything — "Jan 1998 to Jan 1998" is noise. */}
             {precision === 'day' && (
