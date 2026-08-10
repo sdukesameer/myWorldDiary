@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { startRafLoop } from '@/lib/viewport'
+import { IconPause, IconPlay } from '@/components/icons'
 
 interface TimelineScrubberProps {
   years: number[]
@@ -79,9 +80,9 @@ export default function TimelineScrubber({ years, value, onChange }: TimelineScr
         <button
           onClick={togglePlay}
           aria-label={playing ? 'Pause playback' : 'Play through the years'}
-          className="tap-target grid shrink-0 place-items-center rounded-full bg-accent/15 text-accent active:bg-accent/25"
+          className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-accent/20 text-accent active:bg-accent/35"
         >
-          {playing ? '❚❚' : '▶'}
+          {playing ? <IconPause size={24} /> : <IconPlay size={24} />}
         </button>
 
         <div className="min-w-0 flex-1">
@@ -114,7 +115,7 @@ export default function TimelineScrubber({ years, value, onChange }: TimelineScr
             }}
             className="mt-1 h-6 w-full cursor-pointer appearance-none bg-transparent
               [&::-webkit-slider-runnable-track]:h-1 [&::-webkit-slider-runnable-track]:rounded-full
-              [&::-webkit-slider-runnable-track]:bg-white/15
+              [&::-webkit-slider-runnable-track]:bg-raise-strong
               [&::-webkit-slider-thumb]:mt-[-7px] [&::-webkit-slider-thumb]:h-[18px]
               [&::-webkit-slider-thumb]:w-[18px] [&::-webkit-slider-thumb]:appearance-none
               [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-accent

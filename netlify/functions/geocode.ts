@@ -1,6 +1,6 @@
 import type { Config } from '@netlify/functions'
 import { requireAuth } from '../lib/auth.ts'
-import { reverse, search } from '../lib/geocode.ts'
+import { reverseMany, search } from '../lib/geocode.ts'
 import { clientIp, fail, handler, json, methodNotAllowed } from '../lib/http.ts'
 import { rateLimit } from '../lib/rateLimit.ts'
 
@@ -35,15 +35,23 @@ export default handler(async (req: Request) => {
   const lat = url.searchParams.get('lat')
   const lng = url.searchParams.get('lng')
 
-  // Reverse mode: a dropped pin or an imported photo coordinate -> a name.
+  // Reverse mode: a dropped pin or an imported photo coordinate -> name(s).
+  //
+  // `limit` decides between the two callers. The Takeout importer wants the one
+  // best guess for a photo's coordinate; a long-press on the globe wants the
+  // shortlist, so you can pick the temple rather than the road outside it.
   if (lat && lng) {
     const latNum = Number(lat)
     const lngNum = Number(lng)
     if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
       return fail(422, 'invalid_input', 'lat and lng must be numbers')
     }
-    const result = await reverse(latNum, lngNum)
-    return json({ results: result ? [result] : [] })
+    if (Math.abs(latNum) > 90 || Math.abs(lngNum) > 180) {
+      return fail(422, 'invalid_input', 'lat and lng are out of range')
+    }
+    const requested = Number(url.searchParams.get('limit') ?? 1)
+    const limit = Number.isFinite(requested) ? Math.min(Math.max(requested, 1), 10) : 1
+    return json({ results: await reverseMany(latNum, lngNum, limit) })
   }
 
   const q = url.searchParams.get('q')?.trim()

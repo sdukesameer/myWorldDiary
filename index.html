@@ -22,15 +22,38 @@
     <meta name="apple-mobile-web-app-title" content="World Diary" />
     <!-- black-translucent lets the globe run edge-to-edge under the status bar. -->
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="theme-color" content="#0b1020" />
-    <meta name="color-scheme" content="dark" />
+    <!-- Two theme-colors, picked by the OS preference, so the browser chrome is
+         right on the very first frame. src/lib/theme.ts overwrites the content
+         of whichever one applies when a deliberate choice has been stored. -->
+    <meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <!-- Both schemes are supported; the stylesheet and theme.ts decide which. -->
+    <meta name="color-scheme" content="light dark" />
 
     <!-- Personal diary: never index it, even though it is passcode-gated. -->
     <meta name="robots" content="noindex, nofollow" />
 
+    <!-- Icons, most-compatible first.
+         The .ico is not redundant with the SVG. Anything that shows a site's
+         icon without parsing this document — a pinned tab restored from disk, a
+         bookmark bar, a chat client's link unfurler — asks for /favicon.ico at
+         the root. Under the SPA's catch-all that used to return index.html, and
+         a broken-image placeholder is exactly what you get for an .ico that is
+         actually HTML. -->
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!-- Link previews. Without these a pasted link shows a broken thumbnail in
+         most chat clients, which reads as the site being broken. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="myWorldDiary" />
+    <meta property="og:description" content="Every place I have ever been, on a globe." />
+    <meta property="og:image" content="/icon-512.png" />
+    <meta name="twitter:card" content="summary" />
 
     <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
   </head>

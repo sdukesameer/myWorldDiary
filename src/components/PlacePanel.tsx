@@ -1,9 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { AtlasPlace, AtlasVisit } from '@shared/types'
+import type { AtlasPlace, AtlasTrip, AtlasVisit } from '@shared/types'
 import type { AtlasIndex } from '@/lib/atlas'
 import { formatVisitRange } from '@/lib/atlas'
 import { flagEmoji } from '@/lib/geo'
 import { api } from '@/lib/api'
+import {
+  IconBookmark,
+  IconCheck,
+  IconChevronRight,
+  IconPencil,
+  IconPin,
+  IconStar,
+  IconSuitcase,
+  IconTrash,
+  IconX,
+} from '@/components/icons'
 import type { SelectedFeature } from './MapGlobe'
 
 interface PlacePanelProps {
@@ -12,6 +23,10 @@ interface PlacePanelProps {
   onSelectFeature: (feature: SelectedFeature) => void
   onEditVisit: (visit: AtlasVisit) => void
   onDeleteVisit: (visit: AtlasVisit) => void
+  /** Adds this place to, or removes it from, the wishlist. */
+  onToggleWish: (place: AtlasPlace) => void
+  /** Opens the add-place form pre-filled with a wished-for place. */
+  onVisitWish: (place: AtlasPlace) => void
   onClose: () => void
 }
 
@@ -28,8 +43,26 @@ export default function PlacePanel({
   onSelectFeature,
   onEditVisit,
   onDeleteVisit,
+  onToggleWish,
+  onVisitWish,
   onClose,
 }: PlacePanelProps) {
+  // A wishlist pin: the id is the wish's, not the place's.
+  if (selected.tier === 'wish') {
+    const wish = index.payload.wishes.find((w) => w.id === selected.id)
+    const place = wish ? index.placesById.get(wish.placeId) : undefined
+    if (!wish || !place) return <Empty onClose={onClose} />
+    return (
+      <WishDetail
+        place={place}
+        note={wish.note}
+        onVisit={() => onVisitWish(place)}
+        onRemove={() => onToggleWish(place)}
+        onClose={onClose}
+      />
+    )
+  }
+
   if (selected.tier === 'spot') {
     const place = index.placesById.get(selected.id)
     if (!place) return <Empty onClose={onClose} />
@@ -37,6 +70,7 @@ export default function PlacePanel({
       <SpotDetail
         place={place}
         visits={index.visitsByPlace.get(place.id) ?? []}
+        trips={index.tripsById}
         onEditVisit={onEditVisit}
         onDeleteVisit={onDeleteVisit}
         onClose={onClose}
@@ -63,22 +97,83 @@ function CloseButton({ onClose }: { onClose: () => void }) {
     <button
       onClick={onClose}
       aria-label="Close"
-      className="tap-target absolute top-3 right-3 z-10 grid place-items-center rounded-full bg-void/60 text-xl text-ink backdrop-blur"
+      className="absolute top-3 right-3 z-10 grid h-11 w-11 place-items-center rounded-full bg-void/70 text-ink backdrop-blur active:scale-95"
     >
-      ×
+      <IconX size={22} />
     </button>
+  )
+}
+
+/**
+ * Somewhere on the wishlist.
+ *
+ * The primary action is "I have been now", which opens the add-place form
+ * pre-filled — promoting a wish to a memory should not mean searching for the
+ * place a second time.
+ */
+function WishDetail({
+  place,
+  note,
+  onVisit,
+  onRemove,
+  onClose,
+}: {
+  place: AtlasPlace
+  note: string | null
+  onVisit: () => void
+  onRemove: () => void
+  onClose: () => void
+}) {
+  return (
+    <div className="relative p-4">
+      <CloseButton onClose={onClose} />
+
+      <header className="pr-12">
+        <p className="flex items-center gap-1.5 text-xs tracking-wide text-violet uppercase">
+          <IconBookmark size={14} />
+          On the wishlist
+        </p>
+        <h2 className="mt-1 text-xl leading-tight font-semibold">{place.name}</h2>
+        <p className="text-sm text-ink-dim">
+          {[place.cityName, place.countryName].filter(Boolean).join(', ')}{' '}
+          {flagEmoji(place.countryCode)}
+        </p>
+      </header>
+
+      {note && <p className="mt-3 text-sm leading-relaxed whitespace-pre-wrap text-ink-dim">{note}</p>}
+
+      <div className="mt-4 flex gap-2">
+        <button
+          onClick={onVisit}
+          className="tap-target flex flex-1 items-center justify-center gap-2 rounded-xl bg-accent py-3 font-medium text-void"
+        >
+          <IconCheck size={19} />
+          I have been now
+        </button>
+        <button
+          onClick={onRemove}
+          aria-label="Remove from the wishlist"
+          title="Remove from the wishlist"
+          className="tap-target grid w-12 place-items-center rounded-xl bg-raise text-rose/80 active:bg-raise-strong"
+        >
+          <IconTrash size={19} />
+        </button>
+      </div>
+    </div>
   )
 }
 
 function SpotDetail({
   place,
   visits,
+  trips,
   onEditVisit,
   onDeleteVisit,
   onClose,
 }: {
   place: AtlasPlace
   visits: AtlasVisit[]
+  trips: Map<string, AtlasTrip>
   onEditVisit: (v: AtlasVisit) => void
   onDeleteVisit: (v: AtlasVisit) => void
   onClose: () => void
@@ -160,13 +255,29 @@ function SpotDetail({
                 {visit.title && <p className="mt-0.5 font-medium">{visit.title}</p>}
               </div>
               {visit.rating ? (
-                <span className="shrink-0 text-sm text-gold">{'★'.repeat(visit.rating)}</span>
+                <span
+                  className="flex shrink-0 gap-0.5 text-gold"
+                  aria-label={`Rated ${visit.rating} out of 5`}
+                >
+                  {Array.from({ length: visit.rating }, (_, i) => (
+                    <IconStar key={i} size={16} filled />
+                  ))}
+                </span>
               ) : null}
             </div>
 
             {visit.notes && (
               <p className="mt-2 text-sm leading-relaxed whitespace-pre-wrap text-ink-dim">
                 {visit.notes}
+              </p>
+            )}
+
+            {/* Which journey this belonged to, so ten Delhi entries read as one
+                trip rather than ten unrelated days. */}
+            {visit.tripId && trips.get(visit.tripId) && (
+              <p className="mt-2 flex items-center gap-1.5 text-[12px] text-ink-faint">
+                <IconSuitcase size={15} />
+                {trips.get(visit.tripId)!.title}
               </p>
             )}
 
@@ -186,14 +297,16 @@ function SpotDetail({
             <div className="mt-3 flex gap-2">
               <button
                 onClick={() => onEditVisit(visit)}
-                className="tap-target rounded-lg bg-white/5 px-3 text-sm text-ink-dim active:bg-white/10"
+                className="tap-target flex items-center gap-1.5 rounded-lg bg-raise px-3 text-sm text-ink-dim active:bg-raise-strong"
               >
+                <IconPencil size={17} />
                 Edit
               </button>
               <button
                 onClick={() => onDeleteVisit(visit)}
-                className="tap-target rounded-lg px-3 text-sm text-rose/80 active:bg-rose/10"
+                className="tap-target flex items-center gap-1.5 rounded-lg px-3 text-sm text-rose/80 active:bg-rose/10"
               >
+                <IconTrash size={17} />
                 Delete
               </button>
             </div>
@@ -276,8 +389,8 @@ function GroupDetail({
                     loading="lazy"
                   />
                 ) : (
-                  <span className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-slate-veil text-lg">
-                    📍
+                  <span className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-slate-veil text-ink-dim">
+                    <IconPin size={22} />
                   </span>
                 )}
                 <span className="min-w-0 flex-1">
@@ -287,7 +400,9 @@ function GroupDetail({
                     {visits.length > 1 ? ` · ${visits.length} visits` : ''}
                   </span>
                 </span>
-                <span className="text-ink-faint">›</span>
+                <span className="shrink-0 text-ink-faint">
+                  <IconChevronRight size={20} />
+                </span>
               </button>
             </li>
           )

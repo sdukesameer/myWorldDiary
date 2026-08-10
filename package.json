@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "netlify dev",
     "dev:vite": "vite --host 0.0.0.0",
-    "build": "tsc -b && vite build && node scripts/check-bundle-secrets.mjs",
+    "build": "tsc -b && vite build && node scripts/check-bundle-secrets.mjs && node scripts/check-csp.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
     "db:generate": "drizzle-kit generate",
@@ -33,7 +33,7 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.0.4",
     "dotenv": "^17.2.3",
-    "drizzle-kit": "^0.31.5",
+    "drizzle-kit": "^0.31.10",
     "netlify-cli": "^23.9.1",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.20.6",

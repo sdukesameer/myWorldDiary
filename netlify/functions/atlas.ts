@@ -22,10 +22,11 @@ export default handler(async (req: Request) => {
 
   const db = getDb()
 
-  const [places, visits, trips] = await Promise.all([
+  const [places, visits, trips, wishes] = await Promise.all([
     db.select().from(schema.places),
     db.select().from(schema.visits).orderBy(asc(schema.visits.visitedOn)),
     db.select().from(schema.trips).orderBy(asc(schema.trips.startDate)),
+    db.select().from(schema.wishlist),
   ])
 
   const payload: AtlasPayload = {
@@ -63,6 +64,12 @@ export default handler(async (req: Request) => {
       endDate: t.endDate,
       notes: t.notes,
       color: t.color,
+    })),
+    wishes: wishes.map((w) => ({
+      id: w.id,
+      placeId: w.placeId,
+      note: w.note,
+      createdAt: w.createdAt,
     })),
     generatedAt: Date.now(),
   }

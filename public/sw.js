@@ -15,11 +15,21 @@
  *  - Everything else (login, mutations, geocoding) is never cached.
  */
 
-const VERSION = 'v2'
+// Bumped whenever SHELL_ASSETS changes: the activate handler deletes every
+// cache whose name does not end in the current version, which is what evicts a
+// previous build's shell instead of leaving it to shadow the new one.
+const VERSION = 'v3'
 const SHELL_CACHE = `mwd-shell-${VERSION}`
 const DATA_CACHE = `mwd-data-${VERSION}`
 
-const SHELL_ASSETS = ['/', '/icon.svg', '/manifest.webmanifest', '/apple-touch-icon.png']
+const SHELL_ASSETS = [
+  '/',
+  '/icon.svg',
+  '/favicon.ico',
+  '/favicon-32.png',
+  '/manifest.webmanifest',
+  '/apple-touch-icon.png',
+]
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

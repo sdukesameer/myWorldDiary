@@ -1,6 +1,9 @@
 import type {
   AtlasPayload,
   AtlasTrip,
+  AtlasWish,
+  BulkImportEntry,
+  BulkImportResponse,
   GeocodeResult,
   PhotoResult,
   VisitInput,
@@ -105,6 +108,22 @@ export const api = {
   reverseGeocode: (lat: number, lng: number, signal?: AbortSignal) =>
     request<{ results: GeocodeResult[] }>(`/api/geocode?lat=${lat}&lng=${lng}`, { signal }),
 
+  /** Named places near a coordinate, nearest first — what a dropped pin offers. */
+  nearby: (lat: number, lng: number, limit = 8, signal?: AbortSignal) =>
+    request<{ results: GeocodeResult[] }>(
+      `/api/geocode?lat=${lat}&lng=${lng}&limit=${limit}`,
+      { signal },
+    ),
+
+  addWish: (place: VisitInput['place'], note?: string | null) =>
+    request<{ wish: AtlasWish }>('/api/wishlist', {
+      method: 'POST',
+      body: JSON.stringify({ place, note: note ?? null }),
+    }),
+
+  removeWish: (id: string) =>
+    request<{ deleted: string }>(`/api/wishlist/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
   findPhoto: (params: { placeId?: string; name?: string; lat?: number; lng?: number; refresh?: boolean }) => {
     const q = new URLSearchParams()
     if (params.placeId) q.set('placeId', params.placeId)
@@ -114,6 +133,19 @@ export const api = {
     if (params.refresh) q.set('refresh', '1')
     return request<PhotoResult>(`/api/photo?${q}`, { method: 'POST' })
   },
+
+  /** Writes a reviewed spreadsheet. Reports on every row, pass or fail. */
+  importBulk: (entries: BulkImportEntry[]) =>
+    request<BulkImportResponse>('/api/import/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ entries }),
+    }),
+
+  /** Removes every entry any CSV import ever created. */
+  undoBulkImport: () =>
+    request<{ deletedVisits: number; deletedPlaces: number }>('/api/import/bulk', {
+      method: 'DELETE',
+    }),
 
   exportUrl: (format: 'json' | 'geojson' = 'json') => `/api/export?format=${format}`,
 }

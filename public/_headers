@@ -1,0 +1,22 @@
+# Production Content-Security-Policy.
+#
+# This lives here rather than in netlify.toml because netlify.toml's headers are
+# applied by `netlify dev` as well, and a strict `script-src 'self'` makes the
+# app unrunnable locally: @vitejs/plugin-react injects its Fast Refresh preamble
+# as an inline <script>, the CSP blocks it, React never mounts and you get a
+# blank page on :8888 with only a console warning to explain it.
+#
+# Netlify copies this file out of the publish directory at deploy time and never
+# serves it, so:
+#   - production gets the strict policy below;
+#   - `netlify dev` gets the deliberately dev-tolerant one in netlify.toml,
+#     which differs in exactly one directive.
+#
+# If both are ever applied at once that is still safe: a browser given multiple
+# CSP headers enforces the intersection, and the intersection is this file.
+#
+# Keep the two in sync. scripts/check-csp.mjs fails the build if this file goes
+# missing or stops being the stricter of the two.
+
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://tiles.openfreemap.org; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'

@@ -106,21 +106,49 @@ export async function search(query: string, limit = 8): Promise<GeocodeResult[]>
 
 /** Reverse geocode: a coordinate -> the place it belongs to. Used by the importer. */
 export async function reverse(lat: number, lng: number): Promise<GeocodeResult | null> {
+  const [first] = await reverseMany(lat, lng, 1)
+  return first ?? null
+}
+
+/**
+ * Named places near a coordinate, nearest first.
+ *
+ * This is what a dropped pin needs. Reverse geocoding to a *single* result gives
+ * you whatever feature happens to be closest — frequently a road, or the suburb,
+ * when what you meant was the temple you were standing in. Offering the
+ * candidates lets you say which, and "28.6271, 77.2166" never has to be the name
+ * of a memory.
+ *
+ * Photon supports a limit on reverse lookups and orders by distance. Nominatim
+ * does not, so the fallback can only ever return the one.
+ */
+export async function reverseMany(
+  lat: number,
+  lng: number,
+  limit = 8,
+): Promise<GeocodeResult[]> {
   const signal = AbortSignal.timeout(8000)
-  const url = `${PHOTON}/reverse?lat=${lat}&lon=${lng}`
+  const url = `${PHOTON}/reverse?lat=${lat}&lon=${lng}&limit=${limit}`
 
   try {
     const data = (await fetchJson(url, signal)) as { features?: PhotonFeature[] }
-    const first = data.features?.[0]
-    if (first) {
-      const mapped = fromPhoton(first)
-      if (mapped) return mapped
-    }
+    const results = (data.features ?? []).map(fromPhoton).filter((r): r is GeocodeResult => !!r)
+    // Two Photon features can share a name (a building and its address node);
+    // the picker should not offer the same choice twice.
+    const seen = new Set<string>()
+    const unique = results.filter((r) => {
+      const key = `${r.name}|${r.lat.toFixed(4)}|${r.lng.toFixed(4)}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    if (unique.length) return unique
   } catch (err) {
     console.warn('[geocode] photon reverse failed, falling back to nominatim', err)
   }
 
-  return reverseNominatim(lat, lng)
+  const single = await reverseNominatim(lat, lng)
+  return single ? [single] : []
 }
 
 interface NominatimPlace {

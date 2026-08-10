@@ -7,6 +7,10 @@
 @import 'tailwindcss';
 @import 'maplibre-gl/dist/maplibre-gl.css' layer(maplibre);
 
+/* The dark theme is the base set of tokens; the light theme overrides them in
+   @layer base below. Every colour the app uses is named here, which is what
+   makes a whole-app theme swap a dozen variable reassignments rather than a
+   sweep through every component. */
 @theme {
   --color-void: #05070f;
   --color-deep: #0b1020;
@@ -16,11 +20,25 @@
   --color-ink-dim: #9aa6c4;
   --color-ink-faint: #5f6b8a;
 
+  /* Hairlines and subtle raised fills.
+     These were hard-coded as `white/10` and `white/5`, which is invisible on a
+     light surface — a translucent white on white is still white. Naming them
+     lets both themes supply an overlay that actually contrasts with their own
+     background. */
+  --color-line: rgb(255 255 255 / 0.11);
+  --color-line-soft: rgb(255 255 255 / 0.06);
+  --color-raise: rgb(255 255 255 / 0.055);
+  --color-raise-strong: rgb(255 255 255 / 0.11);
+
   --color-accent: #38bdf8;
   --color-accent-deep: #0284c7;
   --color-gold: #fbbf24;
   --color-rose: #fb7185;
   --color-violet: #a78bfa;
+  /* Reserved for "this succeeded" — the import wizard's per-row verdicts.
+     Amber already means "needs your attention" and rose means "rejected", so a
+     third, unambiguously positive hue was the missing one. */
+  --color-emerald: #34d399;
 
   --font-sans:
     ui-sans-serif, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto,
@@ -63,6 +81,68 @@
     /* Stops iOS bumping font sizes when the phone is turned sideways. */
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+  }
+
+  /* --- the light theme ---------------------------------------------------
+     Declared twice, deliberately.
+
+     The @media block is what paints the *first frame* correctly: the app's CSP
+     forbids inline scripts (script-src 'self'), so nothing can set data-theme
+     before the stylesheet applies, and without this a light-mode phone would
+     flash the dark palette on every cold start.
+
+     The [data-theme='light'] block is what lets a deliberate choice beat the
+     OS afterwards. The `:not([data-theme='dark'])` guard on the media block is
+     the other half of that: it stops the OS preference from bleeding back
+     through for someone who explicitly picked dark on a light-mode device. */
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme='dark']) {
+      color-scheme: light;
+      --color-void: #eef1f7;
+      --color-deep: #ffffff;
+      --color-slate-veil: #e6ebf5;
+
+      --color-ink: #0f172a;
+      --color-ink-dim: #46506b;
+      --color-ink-faint: #67718c;
+
+      --color-line: rgb(15 23 42 / 0.14);
+      --color-line-soft: rgb(15 23 42 / 0.08);
+      --color-raise: rgb(15 23 42 / 0.05);
+      --color-raise-strong: rgb(15 23 42 / 0.1);
+
+      /* Saturated mid-tones: the dark theme's pastels are the same hues at a
+         lightness that has no contrast against white. */
+      --color-accent: #0270c4;
+      --color-accent-deep: #01528f;
+      --color-gold: #a35a06;
+      --color-rose: #be123c;
+      --color-violet: #6d28d9;
+      --color-emerald: #047857;
+    }
+  }
+
+  :root[data-theme='light'] {
+    color-scheme: light;
+    --color-void: #eef1f7;
+    --color-deep: #ffffff;
+    --color-slate-veil: #e6ebf5;
+
+    --color-ink: #0f172a;
+    --color-ink-dim: #46506b;
+    --color-ink-faint: #67718c;
+
+    --color-line: rgb(15 23 42 / 0.14);
+    --color-line-soft: rgb(15 23 42 / 0.08);
+    --color-raise: rgb(15 23 42 / 0.05);
+    --color-raise-strong: rgb(15 23 42 / 0.1);
+
+    --color-accent: #0270c4;
+    --color-accent-deep: #01528f;
+    --color-gold: #a35a06;
+    --color-rose: #be123c;
+    --color-violet: #6d28d9;
+    --color-emerald: #047857;
   }
 
   html,
@@ -126,7 +206,10 @@
     background: color-mix(in oklab, var(--color-deep) 88%, transparent);
     backdrop-filter: blur(20px) saturate(140%);
     -webkit-backdrop-filter: blur(20px) saturate(140%);
-    border: 1px solid color-mix(in oklab, var(--color-ink) 10%, transparent);
+    border: 1px solid var(--color-line);
+    /* In light mode the chrome and the basemap are both pale, so the panels
+       need a shadow to separate from the map rather than a contrast step. */
+    box-shadow: 0 2px 12px rgb(15 23 42 / 0.1);
   }
 
   /* Large reading surfaces — the bottom sheet, side panel and modals.
@@ -134,7 +217,55 @@
      puts street names on top of your notes. */
   .surface {
     background: var(--color-deep);
-    border: 1px solid color-mix(in oklab, var(--color-ink) 10%, transparent);
+    border: 1px solid var(--color-line);
+  }
+
+  /* --- form fields --------------------------------------------------------
+     Every text input, textarea and select in the app. This was repeated as the
+     literal string
+       w-full rounded-xl border border-line bg-void/50 px-3.5 py-3
+       outline-none focus:border-accent
+     in a dozen places, which meant changing the look of a field meant finding
+     all twelve and hoping. Now it is one rule, and the four custom properties
+     below are the knobs: override them on :root (or on any container) to retune
+     every field at once without touching a component.
+
+     Note the 16px minimum font size — anything smaller makes iOS Safari zoom the
+     whole page on focus, which then leaves the map at the wrong scale. */
+  :root {
+    --field-radius: 0.75rem;
+    --field-padding: 0.75rem 0.875rem;
+    --field-bg: color-mix(in oklab, var(--color-void) 50%, transparent);
+    --field-border: var(--color-line);
+  }
+
+  .field {
+    width: 100%;
+    border-radius: var(--field-radius);
+    border: 1px solid var(--field-border);
+    background: var(--field-bg);
+    padding: var(--field-padding);
+    color: inherit;
+    font-size: 16px;
+    outline: none;
+    transition: border-color 150ms ease;
+  }
+  .field:focus {
+    border-color: var(--color-accent);
+  }
+  .field::placeholder {
+    color: var(--color-ink-faint);
+  }
+  /* A field the app has flagged as needing attention — the CSV review rows and
+     any input whose value could not be parsed. */
+  .field-warn {
+    border-color: color-mix(in oklab, var(--color-gold) 60%, transparent);
+  }
+  /* Compact variant for the dense review rows, which fit two per line. */
+  .field-sm {
+    --field-radius: 0.5rem;
+    --field-padding: 0.5rem 0.625rem;
+    font-size: 14px;
   }
 }
 

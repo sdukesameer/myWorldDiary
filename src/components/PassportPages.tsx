@@ -1,0 +1,342 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import type { AtlasIndex, VisitWithPlace } from '@/lib/atlas'
+import { formatVisitDate, formatVisitRange } from '@/lib/atlas'
+import { flagEmoji } from '@/lib/geo'
+import {
+  IconChevronLeft,
+  IconChevronRight,
+  IconPin,
+  IconStar,
+  IconSuitcase,
+} from '@/components/icons'
+
+type Grouping = 'all' | 'year' | 'trip'
+
+interface PassportPagesProps {
+  index: AtlasIndex
+}
+
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+]
+
+/**
+ * The passport, one page at a time.
+ *
+ * The statistics above this answer "how much have I travelled". This answers the
+ * other question — "what was it like" — and needs the opposite treatment: one
+ * place filling the screen, its photo doing the talking, everything else pushed
+ * to the edges. Hence the layout borrowed from a photo feed: date and trip along
+ * the top, the place and its tags along the bottom, and nothing in the middle
+ * competing with the picture.
+ *
+ * Paging is deliberate rather than a scrolling grid. A grid invites you to skim;
+ * a page at a time is how you actually look at a photo album, and it is the only
+ * layout in which a single memory gets the whole frame.
+ */
+export default function PassportPages({ index }: PassportPagesProps) {
+  const [grouping, setGrouping] = useState<Grouping>('all')
+  /** Which year or trip is selected, when grouping by one of them. */
+  const [bucket, setBucket] = useState<string>('')
+  const [at, setAt] = useState(0)
+
+  /** Newest first: the page you most want to see is the one you just added. */
+  const newestFirst = useMemo(() => [...index.chronological].reverse(), [index.chronological])
+
+  const buckets = useMemo(() => {
+    if (grouping === 'year') {
+      return [...index.years].reverse().map((y) => ({ key: String(y), label: String(y) }))
+    }
+    if (grouping === 'trip') {
+      return [...index.visitsByTrip.entries()]
+        .filter(([tripId]) => tripId !== '')
+        .map(([tripId]) => ({
+          key: tripId,
+          label: index.tripsById.get(tripId)?.title ?? 'Untitled trip',
+        }))
+        .reverse()
+    }
+    return []
+  }, [grouping, index])
+
+  const pages = useMemo(() => {
+    if (grouping === 'year' && bucket) {
+      return newestFirst.filter((v) => v.visitedOn.startsWith(bucket))
+    }
+    if (grouping === 'trip' && bucket) {
+      return newestFirst.filter((v) => v.tripId === bucket)
+    }
+    return newestFirst
+  }, [grouping, bucket, newestFirst])
+
+  // Changing the filter must not leave the cursor past the end of the new set.
+  useEffect(() => {
+    setAt(0)
+  }, [grouping, bucket])
+
+  // Arrow keys page through, which is what you reach for on a laptop.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      // Never steal arrows from a field the user is typing in.
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
+      if (e.key === 'ArrowRight') setAt((i) => Math.min(i + 1, pages.length - 1))
+      if (e.key === 'ArrowLeft') setAt((i) => Math.max(i - 1, 0))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [pages.length])
+
+  function choose(next: Grouping) {
+    setGrouping(next)
+    // Default to the most recent year or trip rather than an empty selection.
+    if (next === 'all') setBucket('')
+    else if (next === 'year') setBucket(String([...index.years].reverse()[0] ?? ''))
+    else {
+      const first = [...index.visitsByTrip.keys()].filter(Boolean).reverse()[0]
+      setBucket(first ?? '')
+    }
+  }
+
+  if (!newestFirst.length) return null
+
+  const page = pages[Math.min(at, Math.max(pages.length - 1, 0))]
+
+  return (
+    <section>
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <h2 className="text-xs tracking-wide text-ink-faint uppercase">Page by page</h2>
+        {pages.length > 0 && (
+          <p className="text-[12px] text-ink-faint">
+            {Math.min(at + 1, pages.length)} of {pages.length}
+          </p>
+        )}
+      </div>
+
+      {/* --- how to slice it --- */}
+      <div className="mb-2 flex gap-1.5">
+        {(
+          [
+            ['all', 'Everything'],
+            ['year', 'By year'],
+            ['trip', 'By trip'],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            onClick={() => choose(value)}
+            aria-pressed={grouping === value}
+            disabled={value === 'trip' && index.visitsByTrip.size <= 1}
+            className={`flex-1 rounded-lg py-2 text-xs font-medium transition-colors disabled:opacity-40 ${
+              grouping === value ? 'bg-accent/20 text-accent' : 'bg-slate-veil/60 text-ink-faint'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {buckets.length > 0 && (
+        <div className="mb-2 flex gap-1.5 overflow-x-auto pb-1">
+          {buckets.map((b) => (
+            <button
+              key={b.key}
+              onClick={() => setBucket(b.key)}
+              aria-pressed={bucket === b.key}
+              className={`shrink-0 rounded-full px-3 py-1.5 text-[13px] whitespace-nowrap transition-colors ${
+                bucket === b.key
+                  ? 'bg-accent text-void'
+                  : 'bg-slate-veil/60 text-ink-dim active:bg-slate-veil'
+              }`}
+            >
+              {b.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {page ? (
+        <PassportPage
+          visit={page}
+          tripTitle={page.tripId ? (index.tripsById.get(page.tripId)?.title ?? null) : null}
+          canPrev={at > 0}
+          canNext={at < pages.length - 1}
+          onPrev={() => setAt((i) => Math.max(i - 1, 0))}
+          onNext={() => setAt((i) => Math.min(i + 1, pages.length - 1))}
+        />
+      ) : (
+        <p className="rounded-2xl bg-slate-veil/60 p-6 text-center text-sm text-ink-faint">
+          Nothing recorded in that {grouping === 'trip' ? 'trip' : 'year'} yet.
+        </p>
+      )}
+    </section>
+  )
+}
+
+/**
+ * One page.
+ *
+ * The photo is the page; the text sits in gradient scrims over it rather than
+ * beside it, so the picture keeps the full width on a phone. Both scrims are
+ * painted whatever the theme, because they exist to make white text readable on
+ * an unknown photograph — not to match the app's chrome.
+ */
+function PassportPage({
+  visit,
+  tripTitle,
+  canPrev,
+  canNext,
+  onPrev,
+  onNext,
+}: {
+  visit: VisitWithPlace
+  tripTitle: string | null
+  canPrev: boolean
+  canNext: boolean
+  onPrev: () => void
+  onNext: () => void
+}) {
+  const [failed, setFailed] = useState(false)
+  const place = visit.place
+  const [, month, day] = visit.visitedOn.split('-')
+  const year = visit.visitedOn.slice(0, 4)
+
+  // Reset the broken-image state when paging to a different photo.
+  useEffect(() => setFailed(false), [place.photoUrl])
+
+  return (
+    <div className="relative overflow-hidden rounded-2xl bg-slate-veil">
+      <div className="relative aspect-[4/5] w-full sm:aspect-[16/10]">
+        {place.photoUrl && !failed ? (
+          <img
+            src={place.photoUrl}
+            alt={place.name}
+            className="h-full w-full object-cover"
+            loading="lazy"
+            onError={() => setFailed(true)}
+          />
+        ) : (
+          /* No photo: the flag at scale, which still says where you were.
+             The ground is a fixed dark blue in both themes rather than a themed
+             surface — the scrims above and below are white-on-dark by necessity
+             (they have to work over an unknown photograph), so a pale light-mode
+             fallback left the date and the place name invisible. */
+          <div className="grid h-full w-full place-items-center bg-gradient-to-br from-[#1e3a5f] to-[#0b1020]">
+            <span className="text-7xl opacity-80">{flagEmoji(place.countryCode)}</span>
+          </div>
+        )}
+
+        {/* --- top scrim: when --- */}
+        <div className="absolute inset-x-0 top-0 bg-gradient-to-b from-black/70 to-transparent p-4 pb-10">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-3xl leading-none font-semibold text-white">
+                {visit.precision === 'year' ? year : Number(day)}
+              </p>
+              <p className="mt-0.5 text-[13px] text-white/75">
+                {visit.precision === 'year'
+                  ? 'sometime that year'
+                  : `${MONTHS[Number(month) - 1] ?? month}${visit.precision === 'day' ? '' : ''} ${year}`}
+              </p>
+            </div>
+            {tripTitle && (
+              <p className="flex max-w-[55%] items-center gap-1.5 rounded-full bg-black/40 px-2.5 py-1 text-[12px] text-white/90 backdrop-blur">
+                <IconSuitcase size={14} />
+                <span className="truncate">{tripTitle}</span>
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* --- bottom scrim: where, and what it was --- */}
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/45 to-transparent p-4 pt-16">
+          {visit.rating ? (
+            <span
+              className="mb-1.5 flex gap-0.5 text-gold"
+              aria-label={`Rated ${visit.rating} out of 5`}
+            >
+              {Array.from({ length: visit.rating }, (_, i) => (
+                <IconStar key={i} size={15} filled />
+              ))}
+            </span>
+          ) : null}
+
+          <Link
+            to={`/?place=${place.id}`}
+            className="text-xl leading-tight font-semibold text-white underline-offset-4 hover:underline"
+          >
+            {place.name}
+          </Link>
+
+          <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-white/80">
+            <IconPin size={14} />
+            <span className="truncate">
+              {[place.cityName, place.countryName].filter(Boolean).join(', ') || 'Somewhere'}
+            </span>
+            <span>{flagEmoji(place.countryCode)}</span>
+          </p>
+
+          {visit.title && <p className="mt-1.5 text-sm text-white/90">{visit.title}</p>}
+          {visit.notes && (
+            <p className="mt-1 line-clamp-3 text-[13px] leading-relaxed text-white/70">
+              {visit.notes}
+            </p>
+          )}
+
+          {visit.tags.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {visit.tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] text-white/90 backdrop-blur"
+                >
+                  #{tag}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* --- paging ---
+            Vertically centred over the photo and translucent, so they are
+            reachable with a thumb on either edge without hiding the picture. */}
+        <button
+          onClick={onPrev}
+          disabled={!canPrev}
+          aria-label="Previous place"
+          className="absolute top-1/2 left-2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white backdrop-blur transition-opacity disabled:opacity-0"
+        >
+          <IconChevronLeft size={24} />
+        </button>
+        <button
+          onClick={onNext}
+          disabled={!canNext}
+          aria-label="Next place"
+          className="absolute top-1/2 right-2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white backdrop-blur transition-opacity disabled:opacity-0"
+        >
+          <IconChevronRight size={24} />
+        </button>
+      </div>
+
+      {/* A multi-day stay's full range lives below the photo rather than in the
+          scrim, where the second date would have crowded the big day number. */}
+      <p className="px-4 py-2.5 text-[12px] text-ink-faint">
+        {visit.endedOn && visit.endedOn !== visit.visitedOn
+          ? formatVisitRange(visit)
+          : formatVisitDate(visit.visitedOn, visit.precision)}
+      </p>
+    </div>
+  )
+}

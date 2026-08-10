@@ -7,7 +7,12 @@
 
 export type PlaceKind = 'country' | 'city' | 'spot'
 export type DatePrecision = 'day' | 'month' | 'year'
-export type VisitSource = 'manual' | 'takeout' | 'seed'
+/**
+ * Where a visit came from. `csv` and `takeout` exist as their own values so a
+ * regretted bulk import can be rolled back wholesale without touching the
+ * entries you typed by hand.
+ */
+export type VisitSource = 'manual' | 'takeout' | 'seed' | 'csv'
 export type PhotoSource = 'manual' | 'local' | 'wikimedia' | 'staticmap'
 
 export interface AtlasPlace {
@@ -48,6 +53,14 @@ export interface AtlasTrip {
   color: string | null
 }
 
+/** Somewhere you want to go. Rendered on the globe in its own colour. */
+export interface AtlasWish {
+  id: string
+  placeId: string
+  note: string | null
+  createdAt: number
+}
+
 /**
  * The entire diary in one response. Deliberately small (a few hundred KB even
  * for a life's worth of travel) so the client fetches it once and then does
@@ -58,6 +71,7 @@ export interface AtlasPayload {
   places: AtlasPlace[]
   visits: AtlasVisit[]
   trips: AtlasTrip[]
+  wishes: AtlasWish[]
   generatedAt: number
 }
 
@@ -83,6 +97,40 @@ export interface PhotoResult {
 export interface ApiError {
   error: string
   detail?: string
+}
+
+/** One approved row of a bulk CSV import. Flat, because a sheet row is flat. */
+export interface BulkImportEntry {
+  /** The client's row identifier, echoed back so results can be matched up. */
+  rowId: string
+  name: string
+  lat: number
+  lng: number
+  visitedOn: string
+  precision: DatePrecision
+  endedOn?: string | null
+  title?: string | null
+  notes?: string | null
+  rating?: number | null
+  tags?: string[]
+  cityName?: string | null
+  countryName?: string | null
+  countryCode?: string | null
+}
+
+/** What became of each row. `ok: false` rows are the only ones left to fix. */
+export interface BulkImportRowResult {
+  rowId: string
+  ok: boolean
+  visitId?: string
+  placeId?: string
+  error?: string
+}
+
+export interface BulkImportResponse {
+  created: number
+  failed: number
+  results: BulkImportRowResult[]
 }
 
 /** Payload for creating or updating a diary entry from the UI. */

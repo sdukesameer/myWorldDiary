@@ -8,7 +8,19 @@ interface BackupFile {
   places?: (typeof schema.places.$inferInsert)[]
   visits?: (typeof schema.visits.$inferInsert)[]
   trips?: (typeof schema.trips.$inferInsert)[]
+  /** Added in version 2; absent from every version 1 backup. */
+  wishlist?: (typeof schema.wishlist.$inferInsert)[]
 }
+
+/**
+ * Backup versions this can read.
+ *
+ * Both are accepted rather than only the newest, because the whole promise of
+ * the export is that your history is never stranded — a backup taken last year
+ * has to keep restoring. Version 2 only *adds* a wishlist array, so a version 1
+ * file is a version 2 file with one key missing.
+ */
+const SUPPORTED_VERSIONS = [1, 2]
 
 /**
  * Restores a backup produced by GET /api/export.
@@ -29,14 +41,19 @@ export default handler(async (req: Request) => {
   if (!body || typeof body !== 'object') {
     return fail(422, 'invalid_input', 'Expected a backup file produced by /api/export')
   }
-  if (body.version !== 1) {
-    return fail(422, 'unsupported_version', `Backup version ${body.version} is not supported`)
+  if (!SUPPORTED_VERSIONS.includes(Number(body.version))) {
+    return fail(
+      422,
+      'unsupported_version',
+      `Backup version ${body.version} is not supported (expected ${SUPPORTED_VERSIONS.join(' or ')})`,
+    )
   }
 
   const db = getDb()
   let trips = 0
   let places = 0
   let visits = 0
+  let wishlist = 0
 
   for (const trip of body.trips ?? []) {
     if (!trip?.id || !trip.title) continue
@@ -57,7 +74,15 @@ export default handler(async (req: Request) => {
     visits++
   }
 
-  return json({ restored: { trips, places, visits } })
+  // Last, and like the others keyed on its original id — wishlist.place_id is
+  // unique, so a place already wished for is skipped rather than duplicated.
+  for (const wish of body.wishlist ?? []) {
+    if (!wish?.id || !wish.placeId) continue
+    await db.insert(schema.wishlist).values(wish).onConflictDoNothing()
+    wishlist++
+  }
+
+  return json({ restored: { trips, places, visits, wishlist } })
 })
 
 export const config: Config = { path: '/api/import' }

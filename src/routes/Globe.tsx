@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import type { AtlasVisit } from '@shared/types'
+import type { AtlasPlace, AtlasVisit } from '@shared/types'
 import MapGlobe from '@/components/MapGlobe'
 import type { SelectedFeature } from '@/components/MapGlobe'
 import BottomSheet from '@/components/BottomSheet'
@@ -12,11 +12,43 @@ import TimelineScrubber from '@/components/TimelineScrubber'
 import { useAtlas, ATLAS_KEY } from '@/hooks/useAtlas'
 import { useIsDesktop } from '@/hooks/useIsDesktop'
 import { UnauthorizedError, api } from '@/lib/api'
+import ThemeToggle from '@/components/ThemeToggle'
+import BulkImport from '@/components/BulkImport'
+import type { ResolvedTheme, ThemeChoice } from '@/lib/theme'
+import {
+  IconCompass,
+  IconLock,
+  IconPassport,
+  IconPlus,
+  IconRoute,
+  IconSpinner,
+  IconTable,
+} from '@/components/icons'
+
+/**
+ * Floating chrome buttons. 48px square rather than the 44px minimum, with a
+ * 26px icon inside: these sit over a busy basemap on a phone held one-handed,
+ * and the old text-glyph buttons were both smaller than this and invisible on
+ * any device whose fonts lacked the glyph.
+ */
+const CHROME_BUTTON = 'glass grid h-12 w-12 place-items-center rounded-xl active:scale-95'
 
 /** Width of the desktop slide-over (400px) plus its 1rem inset on each side. */
 const PANEL_WIDTH = '432px'
 
-export default function GlobeRoute({ onLocked }: { onLocked: () => void }) {
+interface GlobeRouteProps {
+  onLocked: () => void
+  theme: ResolvedTheme
+  themeChoice: ThemeChoice
+  onCycleTheme: () => void
+}
+
+export default function GlobeRoute({
+  onLocked,
+  theme,
+  themeChoice,
+  onCycleTheme,
+}: GlobeRouteProps) {
   const { index, geo, isLoading, error } = useAtlas()
   const isDesktop = useIsDesktop()
   const queryClient = useQueryClient()
@@ -27,20 +59,34 @@ export default function GlobeRoute({ onLocked }: { onLocked: () => void }) {
   const [timeCutoff, setTimeCutoff] = useState<number | null>(null)
   const [showArcs, setShowArcs] = useState(true)
   const [form, setForm] = useState<PlaceFormInitial | null>(null)
+  const [importing, setImporting] = useState(false)
 
   // A lapsed session should land on the passcode screen, not an error toast.
   useEffect(() => {
     if (error instanceof UnauthorizedError) onLocked()
   }, [error, onLocked])
 
-  // ?place=<id> makes a specific memory linkable and survives a reload.
+  // ?place=<id> and ?wish=<id> make a specific pin linkable, and survive a
+  // reload — which is what lets the passport link straight into one memory.
   useEffect(() => {
     if (!index) return
+
     const placeId = searchParams.get('place')
-    if (!placeId || selected?.id === placeId) return
-    const place = index.placesById.get(placeId)
-    if (place) {
-      setSelected({ tier: 'spot', id: place.id, name: place.name, lng: place.lng, lat: place.lat })
+    if (placeId && selected?.id !== placeId) {
+      const place = index.placesById.get(placeId)
+      if (place) {
+        setSelected({ tier: 'spot', id: place.id, name: place.name, lng: place.lng, lat: place.lat })
+        return
+      }
+    }
+
+    const wishId = searchParams.get('wish')
+    if (wishId && selected?.id !== wishId) {
+      const wish = index.payload.wishes.find((w) => w.id === wishId)
+      const place = wish ? index.placesById.get(wish.placeId) : undefined
+      if (wish && place) {
+        setSelected({ tier: 'wish', id: wish.id, name: place.name, lng: place.lng, lat: place.lat })
+      }
     }
   }, [index, searchParams, selected?.id])
 
@@ -50,8 +96,10 @@ export default function GlobeRoute({ onLocked }: { onLocked: () => void }) {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev)
+          next.delete('place')
+          next.delete('wish')
           if (feature?.tier === 'spot') next.set('place', feature.id)
-          else next.delete('place')
+          else if (feature?.tier === 'wish') next.set('wish', feature.id)
           return next
         },
         { replace: true },
@@ -80,11 +128,68 @@ export default function GlobeRoute({ onLocked }: { onLocked: () => void }) {
 
   const closeSheet = useCallback(() => select(null), [select])
 
+  /**
+   * Adds a place to the wishlist, or removes it if it is already there.
+   *
+   * The wishlist shares the `places` table with visited entries, so a wish
+   * carries the same coordinates and country as the eventual visit will — which
+   * is what lets "I have been now" skip the geocoder entirely.
+   */
+  const onToggleWish = useCallback(
+    async (place: AtlasPlace) => {
+      if (!index) return
+      const existing = index.wishByPlace.get(place.id)
+      try {
+        if (existing) {
+          await api.removeWish(existing.id)
+          select(null)
+        } else {
+          await api.addWish({
+            id: place.id,
+            name: place.name,
+            kind: place.kind,
+            lat: place.lat,
+            lng: place.lng,
+            countryCode: place.countryCode,
+            countryName: place.countryName,
+            cityName: place.cityName,
+          })
+        }
+        refresh()
+      } catch (err) {
+        if (err instanceof UnauthorizedError) onLocked()
+      }
+    },
+    [index, refresh, select, onLocked],
+  )
+
+  /** Turns a wish into a diary entry, with the place already filled in. */
+  const onVisitWish = useCallback(
+    (place: AtlasPlace) => {
+      select(null)
+      setForm({ place })
+    },
+    [select],
+  )
+
+  // Offered as one-tap chips in the form, so the same idea does not end up
+  // stored as "food", "Food" and "foodie" across three entries.
+  const knownTags = useMemo(() => {
+    if (!index) return []
+    const counts = new Map<string, number>()
+    for (const visit of index.payload.visits) {
+      for (const tag of visit.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([tag]) => tag)
+  }, [index])
+
   if (isLoading || !index || !geo) {
     return (
       <div className="grid min-h-dvh place-items-center bg-void">
-        <div className="animate-pulse text-3xl" aria-label="Loading your diary">
-          🌍
+        <div className="text-accent" role="status" aria-label="Loading your diary">
+          <IconSpinner size={40} />
         </div>
       </div>
     )
@@ -102,6 +207,7 @@ export default function GlobeRoute({ onLocked }: { onLocked: () => void }) {
         timeCutoff={timeCutoff}
         showArcs={showArcs}
         bottomInset={sheetHeight}
+        theme={theme}
       />
 
       {/* --- top bar ---
@@ -111,32 +217,42 @@ export default function GlobeRoute({ onLocked }: { onLocked: () => void }) {
         className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 p-3 pt-safe px-safe transition-[padding] duration-300"
         style={{ paddingRight: isDesktop && selected ? PANEL_WIDTH : undefined }}
       >
-        <div className="glass pointer-events-auto rounded-xl px-3 py-2">
+        {/* The wordmark is the way home: it clears the selected place and the
+            ?place= in the URL, which is what you want after following a link
+            from the passport into one memory. */}
+        <button
+          type="button"
+          onClick={() => {
+            select(null)
+            setTimeCutoff(null)
+          }}
+          title="Back to the whole globe"
+          className="glass pointer-events-auto rounded-xl px-3 py-2 text-left active:scale-[0.98]"
+        >
           <h1 className="text-sm leading-tight font-semibold">myWorldDiary</h1>
           <p className="text-[11px] text-ink-faint">
             {index.payload.places.length} places · {index.chronological.length} visits
+            {index.payload.wishes.length > 0 && ` · ${index.payload.wishes.length} wished`}
           </p>
-        </div>
+        </button>
 
-        <div className="pointer-events-auto flex gap-1.5">
+        <div className="pointer-events-auto flex gap-2">
+          <ThemeToggle choice={themeChoice} onCycle={onCycleTheme} className={CHROME_BUTTON} />
           <button
-            onClick={() => setShowArcs((v) => !v)}
-            aria-pressed={showArcs}
-            aria-label="Toggle journey lines"
-            title="Journey lines"
-            className={`glass tap-target grid place-items-center rounded-xl px-3 ${
-              showArcs ? 'text-accent' : 'text-ink-faint'
-            }`}
+            onClick={() => setImporting(true)}
+            aria-label="Import a spreadsheet"
+            title="Import a spreadsheet"
+            className={`${CHROME_BUTTON} text-ink`}
           >
-            ⤳
+            <IconTable size={25} />
           </button>
           <Link
             to="/passport"
             aria-label="Passport and stats"
             title="Passport"
-            className="glass tap-target grid place-items-center rounded-xl px-3"
+            className={`${CHROME_BUTTON} text-ink`}
           >
-            🛂
+            <IconPassport size={26} />
           </Link>
           <button
             onClick={async () => {
@@ -145,9 +261,9 @@ export default function GlobeRoute({ onLocked }: { onLocked: () => void }) {
             }}
             aria-label="Lock the diary"
             title="Lock"
-            className="glass tap-target grid place-items-center rounded-xl px-3 text-ink-faint"
+            className={`${CHROME_BUTTON} text-ink-faint`}
           >
-            ⏻
+            <IconLock size={26} />
           </button>
         </div>
       </header>
@@ -156,11 +272,13 @@ export default function GlobeRoute({ onLocked }: { onLocked: () => void }) {
       {isEmpty && (
         <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center px-8">
           <div className="glass pointer-events-auto max-w-xs rounded-2xl p-5 text-center">
-            <p className="text-2xl">🧭</p>
+            <div className="mx-auto grid h-11 w-11 place-items-center text-accent">
+              <IconCompass size={40} />
+            </div>
             <p className="mt-2 font-medium">Your diary is empty</p>
             <p className="mt-1 text-sm text-ink-dim">
-              Tap <span className="text-accent">+</span> to add the first place — or long-press
-              anywhere on the globe to drop a pin.
+              Tap the <span className="text-accent">+</span> button to add the first place, long-press
+              anywhere on the globe to drop a pin, or import a whole spreadsheet from the passport.
             </p>
           </div>
         </div>
@@ -175,6 +293,21 @@ export default function GlobeRoute({ onLocked }: { onLocked: () => void }) {
         }`}
         style={{ paddingRight: isDesktop && selected ? PANEL_WIDTH : undefined }}
       >
+        {/* The journey-lines toggle lives down here with the timeline rather than
+            up in the header: both are controls for what the *map* is showing, and
+            five 48px buttons plus the title card overflowed a phone's width. */}
+        <button
+          onClick={() => setShowArcs((v) => !v)}
+          aria-pressed={showArcs}
+          aria-label="Toggle journey lines"
+          title="Journey lines"
+          className={`glass pointer-events-auto grid h-12 w-12 shrink-0 place-items-center rounded-xl active:scale-95 ${
+            showArcs ? 'text-accent' : 'text-ink-faint'
+          }`}
+        >
+          <IconRoute size={26} />
+        </button>
+
         {index.years.length > 1 && (
           <div className="min-w-0 flex-1">
             <TimelineScrubber years={index.years} value={timeCutoff} onChange={setTimeCutoff} />
@@ -184,9 +317,10 @@ export default function GlobeRoute({ onLocked }: { onLocked: () => void }) {
         <button
           onClick={() => setForm({})}
           aria-label="Add a place"
-          className="pointer-events-auto grid h-14 w-14 shrink-0 place-items-center rounded-full bg-accent text-2xl text-void shadow-lg shadow-accent/20 active:scale-95"
+          title="Add a place"
+          className="pointer-events-auto grid h-16 w-16 shrink-0 place-items-center rounded-full bg-accent text-void shadow-lg shadow-accent/30 ring-2 ring-white/30 active:scale-95"
         >
-          +
+          <IconPlus size={32} />
         </button>
       </div>
 
@@ -207,6 +341,8 @@ export default function GlobeRoute({ onLocked }: { onLocked: () => void }) {
               setForm({ visit, place: index.placesById.get(visit.placeId) ?? undefined })
             }
             onDeleteVisit={onDeleteVisit}
+            onToggleWish={onToggleWish}
+            onVisitWish={onVisitWish}
             onClose={closeSheet}
           />
         )}
@@ -216,6 +352,7 @@ export default function GlobeRoute({ onLocked }: { onLocked: () => void }) {
         <PlaceForm
           initial={form}
           trips={index.payload.trips}
+          knownTags={knownTags}
           onClose={() => setForm(null)}
           onSaved={() => {
             setForm(null)
@@ -223,6 +360,8 @@ export default function GlobeRoute({ onLocked }: { onLocked: () => void }) {
           }}
         />
       )}
+
+      {importing && <BulkImport onClose={() => setImporting(false)} onImported={refresh} />}
     </div>
   )
 }

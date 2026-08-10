@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { api } from '@/lib/api'
 import { clusterPoints, parseFiles } from '@/lib/takeout'
 import type { TakeoutCluster } from '@/lib/takeout'
+import { IconCheck, IconSpinner, IconX } from '@/components/icons'
 
 type Stage = 'pick' | 'parsing' | 'naming' | 'review' | 'importing' | 'done'
 
@@ -138,12 +139,16 @@ export default function ImportReview({ onClose, onImported }: ImportReviewProps)
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-void/80 backdrop-blur-sm md:items-center">
       <div className="surface flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl md:max-w-2xl md:rounded-2xl">
-        <header className="flex shrink-0 items-center justify-between border-b border-white/5 px-4 py-3">
-          <button onClick={onClose} className="tap-target -ml-2 px-2 text-ink-dim">
-            Close
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line-soft px-4 py-3">
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink-dim active:bg-raise"
+          >
+            <IconX size={22} />
           </button>
-          <h2 className="font-semibold">Import from Google Takeout</h2>
-          <span className="w-12" />
+          <h2 className="min-w-0 truncate font-semibold">Import from Google Takeout</h2>
+          <span className="w-10 shrink-0" />
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-safe">
@@ -256,7 +261,7 @@ export default function ImportReview({ onClose, onImported }: ImportReviewProps)
                             cs.map((c, j) => (i === j ? { ...c, name: e.target.value } : c)),
                           )
                         }
-                        className="w-full truncate rounded bg-transparent font-medium outline-none focus:bg-white/5"
+                        className="w-full truncate rounded bg-transparent font-medium outline-none focus:bg-raise"
                       />
                       <p className="truncate text-xs text-ink-faint">
                         {cluster.date} · {cluster.photoCount} photo
@@ -281,7 +286,9 @@ export default function ImportReview({ onClose, onImported }: ImportReviewProps)
 
           {stage === 'done' && result && (
             <div className="space-y-4 py-6 text-center">
-              <p className="text-4xl">🗺️</p>
+              <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-emerald/15 text-emerald">
+                <IconCheck size={30} />
+              </div>
               <p className="font-medium">
                 Added {result.created} {result.created === 1 ? 'entry' : 'entries'} to your diary.
               </p>
@@ -314,10 +321,12 @@ export default function ImportReview({ onClose, onImported }: ImportReviewProps)
 function Busy({ label, percent }: { label: string; percent?: number }) {
   return (
     <div className="space-y-3 py-10 text-center">
-      <p className="animate-pulse text-3xl">🌍</p>
+      <div className="grid place-items-center text-accent">
+        <IconSpinner size={36} />
+      </div>
       <p className="text-sm text-ink-dim">{label}</p>
       {percent !== undefined && (
-        <div className="mx-auto h-1 w-48 overflow-hidden rounded-full bg-white/10">
+        <div className="mx-auto h-1 w-48 overflow-hidden rounded-full bg-raise-strong">
           <div
             className="h-full rounded-full bg-accent transition-[width] duration-200"
             style={{ width: `${percent}%` }}

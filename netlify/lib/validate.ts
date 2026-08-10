@@ -38,6 +38,41 @@ function isoDate(value: unknown, field: string): string {
 }
 
 /**
+ * Validates the `place` half of a payload.
+ *
+ * Split out because a wishlist entry is a place with no date, rating or notes —
+ * and there must be exactly one definition of what a valid place is, or the
+ * wishlist becomes a way to write coordinates the visit endpoint would reject.
+ */
+export function parsePlaceInput(rawPlace: unknown): VisitInput['place'] {
+  if (!rawPlace || typeof rawPlace !== 'object') throw new ValidationError('place is required')
+  const p = rawPlace as Record<string, unknown>
+
+  const kind = (p.kind ?? 'spot') as PlaceKind
+  if (!PLACE_KINDS.includes(kind)) throw new ValidationError('place.kind is invalid')
+
+  const photoUrl = optionalStr(p.photoUrl, 'place.photoUrl', 2000)
+  if (photoUrl && !/^(https:\/\/|\/photos\/)/.test(photoUrl)) {
+    // Blocks javascript: and data: URLs from ever reaching an <img src>, and
+    // keeps http:// out so a photo can never downgrade the page to mixed content.
+    throw new ValidationError('Photo URL must start with https:// or /photos/')
+  }
+
+  return {
+    id: optionalStr(p.id, 'place.id', 64) ?? undefined,
+    name: str(p.name, 'place.name', 200),
+    kind,
+    lat: coord(p.lat, 'place.lat', 90),
+    lng: coord(p.lng, 'place.lng', 180),
+    countryCode: optionalStr(p.countryCode, 'place.countryCode', 2),
+    countryName: optionalStr(p.countryName, 'place.countryName', 100),
+    cityName: optionalStr(p.cityName, 'place.cityName', 120),
+    osmId: optionalStr(p.osmId, 'place.osmId', 64),
+    photoUrl,
+  }
+}
+
+/**
  * Validates a diary entry coming from the UI.
  *
  * Everything reaching the database goes through here — the passcode gate stops
@@ -48,12 +83,7 @@ export function parseVisitInput(body: unknown): VisitInput {
   if (!body || typeof body !== 'object') throw new ValidationError('Expected a JSON object')
   const b = body as Record<string, unknown>
 
-  const rawPlace = b.place
-  if (!rawPlace || typeof rawPlace !== 'object') throw new ValidationError('place is required')
-  const p = rawPlace as Record<string, unknown>
-
-  const kind = (p.kind ?? 'spot') as PlaceKind
-  if (!PLACE_KINDS.includes(kind)) throw new ValidationError('place.kind is invalid')
+  const place = parsePlaceInput(b.place)
 
   const precision = (b.precision ?? 'day') as DatePrecision
   if (!PRECISIONS.includes(precision)) throw new ValidationError('precision is invalid')
@@ -83,26 +113,8 @@ export function parseVisitInput(body: unknown): VisitInput {
     tags = [...new Set(tags)]
   }
 
-  const photoUrl = optionalStr(p.photoUrl, 'place.photoUrl', 2000)
-  if (photoUrl && !/^(https:\/\/|\/photos\/)/.test(photoUrl)) {
-    // Blocks javascript: and data: URLs from ever reaching an <img src>, and
-    // keeps http:// out so a photo can never downgrade the page to mixed content.
-    throw new ValidationError('Photo URL must start with https:// or /photos/')
-  }
-
   return {
-    place: {
-      id: optionalStr(p.id, 'place.id', 64) ?? undefined,
-      name: str(p.name, 'place.name', 200),
-      kind,
-      lat: coord(p.lat, 'place.lat', 90),
-      lng: coord(p.lng, 'place.lng', 180),
-      countryCode: optionalStr(p.countryCode, 'place.countryCode', 2),
-      countryName: optionalStr(p.countryName, 'place.countryName', 100),
-      cityName: optionalStr(p.cityName, 'place.cityName', 120),
-      osmId: optionalStr(p.osmId, 'place.osmId', 64),
-      photoUrl,
-    },
+    place,
     visitedOn,
     endedOn,
     precision,

@@ -1,5 +1,5 @@
-import type { AtlasPayload, AtlasPlace, AtlasTrip, AtlasVisit } from '@shared/types'
-import { centroid, greatCircle, haversineKm, splitAntimeridian } from './geo'
+import type { AtlasPayload, AtlasPlace, AtlasTrip, AtlasVisit, AtlasWish } from '@shared/types'
+import { bowedArc, centroid, haversineKm, splitAntimeridian } from './geo'
 import type { LngLat } from './geo'
 
 /**
@@ -21,8 +21,12 @@ export interface AtlasIndex {
   tripsById: Map<string, AtlasTrip>
   visitsById: Map<string, AtlasVisit>
   visitsByPlace: Map<string, AtlasVisit[]>
+  /** placeId -> wish, so a panel can tell whether a place is already wished for. */
+  wishByPlace: Map<string, AtlasWish>
   /** Chronological, oldest first — the order the journey arcs follow. */
   chronological: VisitWithPlace[]
+  /** tripId -> its visits in date order. Ungrouped visits are under ''. */
+  visitsByTrip: Map<string, VisitWithPlace[]>
   years: number[]
   totalKm: number
 }
@@ -32,6 +36,7 @@ export interface AtlasGeo {
   cities: GeoJSON.FeatureCollection
   countries: GeoJSON.FeatureCollection
   arcs: GeoJSON.FeatureCollection
+  wishes: GeoJSON.FeatureCollection
 }
 
 const DAY = 86_400
@@ -83,6 +88,19 @@ export function buildIndex(payload: AtlasPayload): AtlasIndex {
     .filter((v): v is VisitWithPlace => v !== null)
     .sort((a, b) => a.visitedOn.localeCompare(b.visitedOn))
 
+  // Ten places on one Delhi trip should read as one journey, not ten rows, so the
+  // grouping is built once here rather than re-derived by every view that wants
+  // it. '' collects everything not assigned to a trip.
+  const visitsByTrip = new Map<string, VisitWithPlace[]>()
+  for (const visit of chronological) {
+    const key = visit.tripId ?? ''
+    const list = visitsByTrip.get(key)
+    if (list) list.push(visit)
+    else visitsByTrip.set(key, [visit])
+  }
+
+  const wishByPlace = new Map(payload.wishes.map((w) => [w.placeId, w]))
+
   const years = [...new Set(chronological.map((v) => Number(v.visitedOn.slice(0, 4))))].sort(
     (a, b) => a - b,
   )
@@ -95,7 +113,18 @@ export function buildIndex(payload: AtlasPayload): AtlasIndex {
     totalKm += haversineKm({ lng: from.lng, lat: from.lat }, { lng: to.lng, lat: to.lat })
   }
 
-  return { payload, placesById, tripsById, visitsById, visitsByPlace, chronological, years, totalKm }
+  return {
+    payload,
+    placesById,
+    tripsById,
+    visitsById,
+    visitsByPlace,
+    wishByPlace,
+    chronological,
+    visitsByTrip,
+    years,
+    totalKm,
+  }
 }
 
 interface Aggregate {
@@ -232,11 +261,31 @@ export function buildGeo(index: AtlasIndex): AtlasGeo {
     })
   })
 
+  // --- Wishlist: shown at every zoom, in its own colour --------------------
+  const wishes: GeoJSON.Feature[] = []
+  for (const wish of index.payload.wishes) {
+    const place = index.placesById.get(wish.placeId)
+    if (!place) continue
+    wishes.push(
+      feature(place.lng, place.lat, {
+        tier: 'wish',
+        id: wish.id,
+        placeId: place.id,
+        name: place.name,
+        city: place.cityName,
+        country: place.countryName,
+        countryCode: place.countryCode,
+        note: wish.note,
+      }),
+    )
+  }
+
   return {
     spots: { type: 'FeatureCollection', features: spots },
     cities: { type: 'FeatureCollection', features: cities },
     countries: { type: 'FeatureCollection', features: countries },
     arcs: buildArcs(index),
+    wishes: { type: 'FeatureCollection', features: wishes },
   }
 }
 
@@ -262,10 +311,12 @@ export function buildArcs(index: AtlasIndex): GeoJSON.FeatureCollection {
     if (km < 1) continue
 
     const trip = to.tripId ? index.tripsById.get(to.tripId) : undefined
-    // Longer flights get more segments; short hops need very few.
-    const segments = Math.max(16, Math.min(96, Math.round(km / 120)))
+    // Longer flights get more segments. The floor is 24 rather than a handful
+    // because these arcs are curved — too few segments and the bow shows its
+    // corners on a short hop that is nonetheless drawn large when zoomed in.
+    const segments = Math.max(24, Math.min(112, Math.round(km / 100)))
 
-    for (const line of splitAntimeridian(greatCircle(a, b, segments))) {
+    for (const line of splitAntimeridian(bowedArc(a, b, segments))) {
       features.push({
         type: 'Feature',
         geometry: { type: 'LineString', coordinates: line },
@@ -275,7 +326,7 @@ export function buildArcs(index: AtlasIndex): GeoJSON.FeatureCollection {
           toId: to.place.id,
           at: toUnix(to.visitedOn),
           km: Math.round(km),
-          color: trip?.color ?? '#38bdf8',
+          color: trip?.color ?? '#0270c4',
           tripId: to.tripId,
         },
       })

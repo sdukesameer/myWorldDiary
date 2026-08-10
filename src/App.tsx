@@ -1,17 +1,24 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Route, Routes } from 'react-router-dom'
-import { useQueryClient } from '@tanstack/react-query'
 import PasscodeGate from '@/components/PasscodeGate'
 import GlobeRoute from '@/routes/Globe'
 import PassportRoute from '@/routes/Passport'
+import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { clearCachedDiary } from '@/lib/pwa'
+import { useTheme } from '@/hooks/useTheme'
+import { IconSpinner } from '@/components/icons'
 
 type AuthState = 'checking' | 'locked' | 'unlocked'
 
 export default function App() {
   const [auth, setAuth] = useState<AuthState>('checking')
   const queryClient = useQueryClient()
+
+  // The theme is owned here rather than in each route, for two reasons: the
+  // passcode screen needs it applied too (it renders before any route does), and
+  // a single owner means the toggle cannot disagree with itself across screens.
+  const { choice: themeChoice, resolved: theme, cycle: cycleTheme } = useTheme()
 
   useEffect(() => {
     let cancelled = false
@@ -44,20 +51,30 @@ export default function App() {
   if (auth === 'checking') {
     return (
       <div className="grid min-h-dvh place-items-center bg-void">
-        <div className="animate-pulse text-3xl" aria-label="Loading">
-          🌍
+        <div className="text-accent" role="status" aria-label="Loading">
+          <IconSpinner size={40} />
         </div>
       </div>
     )
   }
 
-  if (auth === 'locked') return <PasscodeGate onUnlocked={onUnlocked} />
+  if (auth === 'locked') {
+    return (
+      <PasscodeGate
+        onUnlocked={onUnlocked}
+        themeChoice={themeChoice}
+        onCycleTheme={cycleTheme}
+      />
+    )
+  }
+
+  const themeProps = { theme, themeChoice, onCycleTheme: cycleTheme }
 
   return (
     <Routes>
-      <Route path="/" element={<GlobeRoute onLocked={onLocked} />} />
-      <Route path="/passport" element={<PassportRoute onLocked={onLocked} />} />
-      <Route path="*" element={<GlobeRoute onLocked={onLocked} />} />
+      <Route path="/" element={<GlobeRoute onLocked={onLocked} {...themeProps} />} />
+      <Route path="/passport" element={<PassportRoute onLocked={onLocked} {...themeProps} />} />
+      <Route path="*" element={<GlobeRoute onLocked={onLocked} {...themeProps} />} />
     </Routes>
   )
 }

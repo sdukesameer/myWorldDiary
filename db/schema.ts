@@ -101,8 +101,12 @@ export const visits = sqliteTable(
     rating: integer('rating'), // 1-5
     tags: text('tags', { mode: 'json' }).$type<string[]>().notNull().default([]),
 
-    /** 'takeout' rows can be rolled back wholesale after a bad import. */
-    source: text('source', { enum: ['manual', 'takeout', 'seed'] })
+    /**
+     * 'takeout' and 'csv' rows can each be rolled back wholesale after a bad
+     * import. SQLite stores this as plain text with no CHECK constraint, so
+     * widening the list is a type-level change only — no migration needed.
+     */
+    source: text('source', { enum: ['manual', 'takeout', 'seed', 'csv'] })
       .notNull()
       .default('manual'),
 

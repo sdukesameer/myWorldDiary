@@ -9,7 +9,9 @@ import {
   cityLayers,
   countryLayers,
   spotLayers,
+  wishLayers,
 } from '@/lib/layers'
+import type { MapTheme } from '@/lib/layers'
 import {
   containSafariGestures,
   isTouchDevice,
@@ -21,10 +23,98 @@ import {
 // Free OSM vector tiles: no API key, no registration, no request cap. Nothing
 // here is a credential, which is why the tile host is the one entry allowed in
 // the page's connect-src CSP.
-const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron'
+//
+// `liberty` rather than `positron`: positron paints the sea the same grey as the
+// land, so from far out the globe read as one flat pebble. Liberty is the
+// Google-Maps-shaped palette — blue water, green parks, warm land — which is
+// what makes the sphere legible as a planet before any of your pins load.
+//
+// Both styles here come from the same host and the same Noto Sans glyph
+// endpoint, so our own label layers survive a switch between them unchanged.
+const STYLE_URLS: Record<MapTheme, string> = {
+  light: 'https://tiles.openfreemap.org/styles/liberty',
+  dark: 'https://tiles.openfreemap.org/styles/dark',
+}
+
+/**
+ * Google Earth's ocean is not one flat blue: it deepens as you pull away from
+ * the surface. Interpolating by zoom gives the same read — a deep sea from
+ * orbit, a pale lake-and-river blue once you are down among the streets, where
+ * a saturated fill would drown the road network.
+ */
+const WATER_BLUE: Record<MapTheme, unknown> = {
+  light: ['interpolate', ['linear'], ['zoom'], 0, '#5b93c4', 3, '#74a9d4', 6, '#95c4e2', 11, '#aed6ef'],
+  // The dark style paints the sea the same near-black as the land. Keeping it
+  // recognisably blue — just a deep, unlit blue — is what stops the dark globe
+  // from becoming an undifferentiated silhouette.
+  dark: ['interpolate', ['linear'], ['zoom'], 0, '#0d2a44', 3, '#12385a', 6, '#14415f', 11, '#173f57'],
+}
+
+/** Rivers and canals, which are separate line layers from the sea fill. */
+const WATERWAY: Record<MapTheme, string> = {
+  light: '#7fb3d5',
+  dark: '#1d4a68',
+}
+
+/**
+ * The Natural Earth raster is what gives the continents their greens and browns
+ * at globe zoom. Carrying more of it than the style's own 0.6 is what makes the
+ * light basemap read the way Google Earth's map view does; on the dark basemap
+ * it has to be pulled *down* instead, because a full-colour daylight raster
+ * over near-black land is the one thing that would break the illusion.
+ */
+const TERRAIN_RASTER: Record<MapTheme, unknown> = {
+  light: ['interpolate', ['exponential', 1.5], ['zoom'], 0, 0.92, 6, 0.1],
+  dark: ['interpolate', ['exponential', 1.5], ['zoom'], 0, 0.18, 6, 0.04],
+}
+
+/**
+ * Retints the basemap once its own layers exist.
+ *
+ * Editing paint properties rather than shipping a forked style JSON keeps us on
+ * the upstream style — it stays maintained, and a new road classification or
+ * label layer arrives without us having to merge anything. Every lookup is
+ * guarded because the style is fetched at runtime and may be revised upstream,
+ * and because the two themes are different styles with different layer sets.
+ */
+function tintBasemap(map: maplibregl.Map, theme: MapTheme) {
+  if (map.getLayer('water')) {
+    map.setPaintProperty('water', 'fill-color', WATER_BLUE[theme] as string)
+  }
+  for (const id of ['waterway', 'waterway_river', 'waterway_other', 'waterway_tunnel']) {
+    if (map.getLayer(id)) map.setPaintProperty(id, 'line-color', WATERWAY[theme])
+  }
+  if (map.getLayer('natural_earth')) {
+    map.setPaintProperty('natural_earth', 'raster-opacity', TERRAIN_RASTER[theme] as number)
+  }
+}
+
+/** Space and atmosphere. Only the rim differs; space itself is dark either way. */
+const SKY: Record<MapTheme, maplibregl.SkySpecification> = {
+  light: {
+    // The pale band at the edge of the sphere is the whole reason Earth looks
+    // like Earth and not like a printed map wrapped round a ball.
+    'sky-color': '#08111f',
+    'sky-horizon-blend': 0.55,
+    'horizon-color': '#9fccec',
+    'horizon-fog-blend': 0.7,
+    'fog-color': '#dceaf5',
+    'fog-ground-blend': 0.05,
+    'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 0.6, 8, 0],
+  },
+  dark: {
+    'sky-color': '#02040a',
+    'sky-horizon-blend': 0.5,
+    'horizon-color': '#1e4a6b',
+    'horizon-fog-blend': 0.75,
+    'fog-color': '#0a1524',
+    'fog-ground-blend': 0.05,
+    'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 0.6, 8, 0],
+  },
+}
 
 export interface SelectedFeature {
-  tier: 'country' | 'city' | 'spot'
+  tier: 'country' | 'city' | 'spot' | 'wish'
   id: string
   name: string
   lng: number
@@ -41,27 +131,14 @@ interface MapGlobeProps {
   showArcs: boolean
   /** Shrinks the usable map area so flyTo centres above an open bottom sheet. */
   bottomInset: number
+  /** Swaps the basemap and the marker palette together. */
+  theme: MapTheme
 }
 
-/** The MapLibre "animate a line" dash cycle — gives the arcs a travel direction. */
-const DASH_CYCLE: number[][] = [
-  [0, 4, 3],
-  [0.5, 4, 2.5],
-  [1, 4, 2],
-  [1.5, 4, 1.5],
-  [2, 4, 1],
-  [2.5, 4, 0.5],
-  [3, 4, 0],
-  [0, 0.5, 3, 3.5],
-  [0, 1, 3, 3],
-  [0, 1.5, 3, 2.5],
-  [0, 2, 3, 2],
-  [0, 2.5, 3, 1.5],
-  [0, 3, 3, 1],
-  [0, 3.5, 3, 0.5],
-]
-
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+
+/** Both passes of the journey lines, which are always filtered together. */
+const ARC_LAYERS = [LAYERS.arcsCasing, LAYERS.arcsLine] as const
 
 export default function MapGlobe({
   geo,
@@ -71,6 +148,7 @@ export default function MapGlobe({
   timeCutoff,
   showArcs,
   bottomInset,
+  theme,
 }: MapGlobeProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
@@ -78,9 +156,21 @@ export default function MapGlobe({
   const lastInteractionRef = useRef(0)
   const geoRef = useRef(geo)
   geoRef.current = geo
+  // Read inside callbacks that must not be re-created when the theme changes —
+  // the init effect deliberately runs once, and re-running it would rebuild the
+  // whole map (and lose the user's camera position) on every toggle.
+  const themeRef = useRef(theme)
+  themeRef.current = theme
+  /** Re-applies projection, sky, retint and our layers after a style swap. */
+  const dressStyleRef = useRef<(() => void) | null>(null)
+  const timeCutoffRef = useRef(timeCutoff)
+  timeCutoffRef.current = timeCutoff
+  const showArcsRef = useRef(showArcs)
+  showArcsRef.current = showArcs
 
   const applySources = useCallback((map: maplibregl.Map) => {
     const data = geoRef.current
+    const mapTheme = themeRef.current
 
     const ensure = (id: string, features: GeoJSON.FeatureCollection) => {
       const existing = map.getSource(id) as maplibregl.GeoJSONSource | undefined
@@ -92,6 +182,7 @@ export default function MapGlobe({
     ensure(SOURCES.countries, data?.countries ?? EMPTY)
     ensure(SOURCES.cities, data?.cities ?? EMPTY)
     ensure(SOURCES.spots, data?.spots ?? EMPTY)
+    ensure(SOURCES.wishes, data?.wishes ?? EMPTY)
 
     // MapLibre resolves label collisions by layer order — the *earlier* layer
     // wins and the loser is simply not drawn. Appending our labels after the
@@ -101,7 +192,13 @@ export default function MapGlobe({
     const firstSymbolId = map.getStyle().layers?.find((l) => l.type === 'symbol')?.id
 
     // Arcs and dots go on top, so a marker is never buried under basemap paint.
-    const onTop = [...arcLayers(), ...countryLayers(), ...cityLayers(), ...spotLayers()]
+    const onTop = [
+      ...arcLayers(mapTheme),
+      ...countryLayers(mapTheme),
+      ...cityLayers(mapTheme),
+      ...spotLayers(mapTheme),
+      ...wishLayers(mapTheme),
+    ]
 
     for (const spec of onTop) {
       if (map.getLayer(spec.id)) continue
@@ -121,7 +218,7 @@ export default function MapGlobe({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: STYLE_URL,
+      style: STYLE_URLS[themeRef.current],
       center: [78, 22],
       zoom: 1.6,
       minZoom: 0.4,
@@ -149,24 +246,39 @@ export default function MapGlobe({
     // Two-finger drag to tilt stays available; one finger always pans.
     map.touchPitch.enable()
 
-    map.on('load', () => {
+    // Everything the basemap style does not own: the globe projection, the
+    // atmosphere, our retint and our own layers. Called on first load and again
+    // after every setStyle, because setStyle discards all four.
+    const dressStyle = () => {
       map.setProjection({ type: 'globe' })
-      map.setSky({
-        'sky-color': '#0b1020',
-        'sky-horizon-blend': 0.6,
-        'horizon-color': '#334155',
-        'horizon-fog-blend': 0.6,
-        'fog-color': '#05070f',
-        'fog-ground-blend': 0.1,
-        // Atmosphere only reads as atmosphere from far out; fading it by zoom
-        // keeps the street-level view clean.
-        'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 0.6, 8, 0],
-      })
-
+      map.setSky(SKY[themeRef.current])
+      tintBasemap(map, themeRef.current)
       applySources(map)
+      // The scrubber position and the arcs toggle live in React state, and the
+      // effects that push them down will not re-fire for a style swap — so they
+      // are re-applied here or the map silently reverts to "show everything".
+      applyTimeFilter(map, timeCutoffRef.current)
+      applyArcVisibility(map, showArcsRef.current)
       readyRef.current = true
+    }
+
+    map.on('load', () => {
+      dressStyle()
       map.resize()
     })
+    dressStyleRef.current = dressStyle
+
+    // A handle for poking at projection, layers and paint properties from the
+    // console. Stripped from production builds by the `import.meta.env.DEV`
+    // guard, which Vite resolves to `false` and then dead-code-eliminates.
+    if (import.meta.env.DEV) {
+      ;(window as unknown as { __mwdMap?: maplibregl.Map }).__mwdMap = map
+    }
+
+    // MapLibre reports style problems (a bad expression, a missing sprite) on
+    // this event and nowhere else — without a listener they are swallowed and
+    // the symptom is a layer that simply never draws.
+    map.on('error', (e) => console.error('[globe] maplibre error', e.error?.message ?? e))
 
     // Any deliberate interaction pauses the idle auto-rotate.
     const markInteraction = () => {
@@ -254,8 +366,7 @@ export default function MapGlobe({
       readyRef.current = false
       try {
         map.resize()
-        applySources(map)
-        readyRef.current = true
+        dressStyle()
       } catch (err) {
         console.error('[globe] failed to restore', err)
       }
@@ -266,26 +377,18 @@ export default function MapGlobe({
     const releaseGestures = containSafariGestures()
 
     // --- animation ----------------------------------------------------------
-    let dashStep = -1
-    const stopLoop = startRafLoop((_delta, elapsed) => {
-      if (!readyRef.current) return
-
-      // Marching dashes along the journey arcs.
-      if (!reduceMotion && map.getLayer(LAYERS.arcsFlow)) {
-        const step = Math.floor(elapsed / 55) % DASH_CYCLE.length
-        if (step !== dashStep) {
-          dashStep = step
-          map.setPaintProperty(LAYERS.arcsFlow, 'line-dasharray', DASH_CYCLE[step]!)
-        }
-      }
+    // Only the idle auto-rotate now. The arcs used to have a dash cycle stepped
+    // on every frame, which meant the GPU never idled while the app was open —
+    // a real battery cost for pure decoration.
+    const stopLoop = startRafLoop((delta) => {
+      if (!readyRef.current || reduceMotion) return
 
       // Idle auto-rotate, only while zoomed out far enough to read as a globe.
-      if (reduceMotion) return
       const idleFor = performance.now() - lastInteractionRef.current
       if (idleFor < 4000 || map.getZoom() > 3.2 || map.isMoving()) return
       // Degrees per millisecond — wall-clock paced, so 120Hz ProMotion and a
       // 60Hz screen rotate at the same real-world speed.
-      map.setCenter([map.getCenter().lng + 0.0022 * _delta, map.getCenter().lat])
+      map.setCenter([map.getCenter().lng + 0.0022 * delta, map.getCenter().lat])
     })
 
     // iOS fires resize on URL-bar collapse and rotation; both need a re-layout.
@@ -309,6 +412,30 @@ export default function MapGlobe({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // --- theme swap -----------------------------------------------------------
+  // The light and dark basemaps are two different styles, so switching means a
+  // full setStyle. That throws away the projection, the sky, our retint and all
+  // of our own sources and layers — hence dressStyle() again once the new style
+  // has landed. The camera survives it, which is the reason to do it this way
+  // rather than tearing the map down and rebuilding it.
+  const appliedThemeRef = useRef(theme)
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || appliedThemeRef.current === theme) return
+    appliedThemeRef.current = theme
+
+    readyRef.current = false
+    map.setStyle(STYLE_URLS[theme], {
+      // Our own sources are re-added by dressStyle; letting MapLibre try to
+      // diff them across two unrelated styles is what produces "source already
+      // exists" errors and half-migrated layers.
+      diff: false,
+    })
+    map.once('styledata', () => {
+      dressStyleRef.current?.()
+    })
+  }, [theme])
+
   // --- data updates ---------------------------------------------------------
   useEffect(() => {
     const map = mapRef.current
@@ -317,42 +444,17 @@ export default function MapGlobe({
   }, [geo, applySources])
 
   // --- timeline filter ------------------------------------------------------
-  // Applied as a MapLibre filter rather than by rebuilding the GeoJSON: the
-  // work happens at render time, so dragging the scrubber stays smooth even
-  // with thousands of features.
   useEffect(() => {
     const map = mapRef.current
     if (!map || !readyRef.current) return
-
-    const dotFilter = timeCutoff === null ? null : ['<=', ['get', 'firstAt'], timeCutoff]
-    const arcFilter = timeCutoff === null ? null : ['<=', ['get', 'at'], timeCutoff]
-
-    for (const id of [
-      LAYERS.countryGlow,
-      LAYERS.countryDot,
-      LAYERS.countryLabel,
-      LAYERS.cityGlow,
-      LAYERS.cityDot,
-      LAYERS.cityLabel,
-      LAYERS.spotGlow,
-      LAYERS.spotDot,
-      LAYERS.spotLabel,
-    ]) {
-      if (map.getLayer(id)) map.setFilter(id, dotFilter as never)
-    }
-    for (const id of [LAYERS.arcsBase, LAYERS.arcsFlow]) {
-      if (map.getLayer(id)) map.setFilter(id, arcFilter as never)
-    }
+    applyTimeFilter(map, timeCutoff)
   }, [timeCutoff, geo])
 
   // --- arc visibility -------------------------------------------------------
   useEffect(() => {
     const map = mapRef.current
     if (!map || !readyRef.current) return
-    const visibility = showArcs ? 'visible' : 'none'
-    for (const id of [LAYERS.arcsBase, LAYERS.arcsFlow]) {
-      if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visibility)
-    }
+    applyArcVisibility(map, showArcs)
   }, [showArcs, geo])
 
   // --- fly to selection -----------------------------------------------------
@@ -361,7 +463,8 @@ export default function MapGlobe({
     if (!map || !selected) return
 
     // Tapping a country dot should land you among its cities, and a city among
-    // its places — each tap crosses exactly one tier boundary.
+    // its places — each tap crosses exactly one tier boundary. A wish is a single
+    // point like a spot, so it gets the same close-in zoom.
     const targetZoom = selected.tier === 'country' ? 5.2 : selected.tier === 'city' ? 11 : 15
 
     map.flyTo({
@@ -384,4 +487,45 @@ export default function MapGlobe({
       <div ref={containerRef} className="h-full w-full" aria-label="Globe of visited places" />
     </div>
   )
+}
+
+/**
+ * Reveals only what had already happened by `timeCutoff`.
+ *
+ * Applied as a MapLibre filter rather than by rebuilding the GeoJSON: the work
+ * happens at render time, so dragging the scrubber stays smooth even with
+ * thousands of features.
+ *
+ * A module-level function rather than a closure, because a theme swap has to be
+ * able to re-apply it — setStyle discards every layer, and the filter set before
+ * the swap goes with them.
+ */
+function applyTimeFilter(map: maplibregl.Map, timeCutoff: number | null) {
+  const dotFilter = timeCutoff === null ? null : ['<=', ['get', 'firstAt'], timeCutoff]
+  const arcFilter = timeCutoff === null ? null : ['<=', ['get', 'at'], timeCutoff]
+
+  for (const id of [
+    LAYERS.countryGlow,
+    LAYERS.countryDot,
+    LAYERS.countryLabel,
+    LAYERS.cityGlow,
+    LAYERS.cityDot,
+    LAYERS.cityLabel,
+    LAYERS.spotGlow,
+    LAYERS.spotDot,
+    LAYERS.spotLabel,
+  ]) {
+    if (map.getLayer(id)) map.setFilter(id, dotFilter as never)
+  }
+  for (const id of ARC_LAYERS) {
+    if (map.getLayer(id)) map.setFilter(id, arcFilter as never)
+  }
+}
+
+/** Shows or hides all three passes of the journey lines together. */
+function applyArcVisibility(map: maplibregl.Map, showArcs: boolean) {
+  const visibility = showArcs ? 'visible' : 'none'
+  for (const id of ARC_LAYERS) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visibility)
+  }
 }

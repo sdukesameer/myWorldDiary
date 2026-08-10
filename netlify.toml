@@ -36,12 +36,23 @@
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "no-referrer"
     Permissions-Policy = "geolocation=(self), camera=(), microphone=(), interest-cohort=()"
-    # connect-src is the exfiltration vector, so it is the one kept tight: the
-    # page may only talk to its own origin and the key-less tile host. Photos
-    # are <img> loads (img-src) which cannot read data back, so those stay open
-    # to any https host — you can paste a photo URL from anywhere.
-    # blob: on worker/child-src is required by MapLibre's web workers.
-    Content-Security-Policy = "default-src 'self'; script-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://tiles.openfreemap.org; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    # THE DEVELOPMENT POLICY. Production's is in public/_headers, and is stricter
+    # in exactly one directive: script-src there is `'self'` with no
+    # 'unsafe-inline'.
+    #
+    # The split exists because `netlify dev` applies this file too, and
+    # @vitejs/plugin-react serves its Fast Refresh preamble as an inline
+    # <script>. Under a strict script-src that inline script is blocked, React
+    # never mounts, and the local app is a blank page whose only clue is a
+    # console warning — so the strict form has to be production-only.
+    #
+    # Everything else is identical and is enforced in both. connect-src is the
+    # exfiltration vector, so it is the one kept tight: the page may only talk to
+    # its own origin and the key-less tile host. Photos are <img> loads (img-src)
+    # which cannot read data back, so those stay open to any https host — you can
+    # paste a photo URL from anywhere. blob: on worker/child-src is required by
+    # MapLibre's web workers.
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self' blob:; child-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://tiles.openfreemap.org; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 
 # Hashed build assets are immutable.
 [[headers]]

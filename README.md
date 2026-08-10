@@ -4,7 +4,7 @@ A private, lifelong travel diary rendered as an interactive 3D globe.
 
 Zoom out and you see the countries you have been to. Pinch in and they resolve into
 cities, then into the exact places — each with the date you were there, a photo and
-your notes. Animated arcs connect everywhere you have been in chronological order,
+your notes. Elliptical arcs connect everywhere you have been in chronological order,
 and a timeline scrubber replays your life year by year.
 
 Built to run entirely on free tiers, with **no service that requires a credit card**.
@@ -18,12 +18,13 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 3. [Environment variables](#environment-variables)
 4. [Deploying to Netlify](#deploying-to-netlify)
 5. [Testing on your phone](#testing-on-your-phone)
-6. [Importing from Google Takeout](#importing-from-google-takeout)
-7. [Backup and restore](#backup-and-restore)
-8. [Why these services](#why-these-services)
-9. [Security notes](#security-notes)
-10. [Troubleshooting](#troubleshooting)
-11. [Project layout](#project-layout)
+6. [Importing a spreadsheet](#importing-a-spreadsheet)
+7. [Importing from Google Takeout](#importing-from-google-takeout)
+8. [Backup and restore](#backup-and-restore)
+9. [Why these services](#why-these-services)
+10. [Security notes](#security-notes)
+11. [Troubleshooting](#troubleshooting)
+12. [Project layout](#project-layout)
 
 ---
 
@@ -35,8 +36,13 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 | 🔍 **Three zoom tiers** | Countries → cities → exact places, cross-fading as you pinch |
 | 📍 **Add places** | Search by name, or long-press the map to drop a pin |
 | 🗓️ **Fuzzy dates** | Record an exact day, just a month, or only a year — for memories that have faded |
-| ⤳ **Journey lines** | Great-circle arcs joining your visits in order, animated along their path |
+| ✈️ **Journey lines** | Elliptical flight-path arcs joining your visits in order |
 | ⏳ **Timeline** | Drag or press play to watch your travels appear year by year |
+| 🌗 **Light & dark** | One button cycles device / light / dark, and the basemap changes with it |
+| 🧳 **Trips** | Ten places on one journey group under a single trip, created from the add form |
+| 🔖 **Wishlist** | Pin somewhere you want to go; one tap turns it into a memory once you have been |
+| 🖼️ **Page by page** | The passport as a photo album — one place per page, prev/next, by year or by trip |
+| 🗂️ **Spreadsheet import** | A CSV of names and dates; coordinates looked up and every row reviewed first |
 | 🛂 **Passport** | Countries, cities, kilometres travelled, % of the world, flags collected, "on this day" |
 | 📷 **Photos** | Found automatically from Wikimedia, or paste your own link. No image files are ever stored |
 | 📥 **Takeout import** | Backfill years of travel from your Google Photos location metadata |
@@ -135,8 +141,13 @@ npm run dev
 Open <http://localhost:8888> and enter your `ADMIN_PASSCODE`.
 
 > `npm run dev` runs **Netlify Dev**, which serves the React app and the API functions
-> together on one origin — that is port **8888**, not Vite's 5173. Opening 5173
-> directly gives you the UI with no working API.
+> together on one origin — port **8888**. Vite also prints **5173**; that port now
+> forwards `/api` to 8888 (see `server.proxy` in `vite.config.ts`), so either URL works
+> as long as `npm run dev` is the command you started.
+>
+> What does *not* work is `npm run dev:vite` on its own: Vite has no Netlify Functions,
+> so `/api/login` has nothing to answer it and the passcode screen will tell you the
+> login endpoint is missing.
 
 ---
 
@@ -243,12 +254,74 @@ The frame-rate and WebGL checks need a real device — the Simulator will not sh
 
 - Pinch, rotate and tilt move the **map**, never the page
 - No pull-to-refresh when you pan downward
-- The timeline and the ✚ button sit above the home indicator
+- The timeline and the add (+) button sit above the home indicator
 - No layout jump when the Safari URL bar collapses
 - The globe stays smooth while panning
 - Background the app for a minute, return — the map is still there, not a grey rectangle
 - Pinch all the way into a city and confirm streets and buildings appear (this is the
   check that catches a broken tile pipeline — see the service worker note above)
+
+---
+
+## Importing a spreadsheet
+
+**Passport → Your data → Import a spreadsheet.**
+
+The fastest way to get a lifetime of travel in at once: a CSV where each row is one
+visit. Coordinates are looked up for you, and nothing is written until you have seen
+what the geocoder made of every row.
+
+### The columns
+
+Only **Place** and **Date** are required. Header names are matched loosely, so `Name`,
+`Location` or `Destination` all work for the first one.
+
+| Column | Required | Notes |
+|---|---|---|
+| `Place` | yes | Also accepts `Name`, `Location`, `Destination`, `Spot` |
+| `Date` | yes | Or separate `Year` / `Month` / `Day` columns |
+| `City`, `Country` | no | Sent with the lookup, which disambiguates it — "Victoria" is a dozen places, "Victoria, Seychelles" is one |
+| `Lat`, `Lng` | no | Supply both and that row skips the lookup entirely |
+| `Title`, `Notes` | no | The memory itself |
+| `Rating` | no | 1–5 |
+| `Tags` | no | Comma, semicolon or pipe separated inside the cell |
+
+Commas, quotes and newlines inside quoted cells are handled, as are semicolon- and
+tab-separated files (European Excel) and a UTF-8 BOM.
+
+### Dates can be as vague as the memory
+
+The precision is taken from how much you wrote, matching the fuzzy dates the app
+already stores:
+
+| You write | Stored as |
+|---|---|
+| `13/01/2026`, `2026-01-13`, `13 Jan 2026` | that exact day |
+| `Mar 2019`, `03/2019`, `2019-03` | that month |
+| `1998` | that year |
+
+Slashed dates are read **day-first** (`03/04/2019` is the 3rd of April). Every row is
+shown back to you with the date written out in full, so an ambiguous one is visible
+and correctable before it is saved.
+
+### The review screen
+
+Each row gets a verdict:
+
+- **green** — a place was found and the date parsed; it will be imported
+- **amber** — something is missing. Edit the name or date in place, pick a different
+  candidate from the dropdown when the geocoder was unsure, press **Look it up again**,
+  or press **×** to drop the row
+
+Then **Import N places** writes them, and reports pass or fail for every row
+individually — one bad row does not cost you the other four hundred.
+
+> Lookups are paced to about 109 a minute to stay inside the free geocoder's limits, and
+> repeated place names are looked up once. A few hundred rows takes a couple of minutes;
+> leave the dialog open.
+
+Everything written this way is tagged `source: 'csv'`, so **Undo a previous CSV import**
+removes all of it and nothing you typed by hand.
 
 ---
 
@@ -397,8 +470,24 @@ env var changes **only take effect on the next deploy** — trigger one.
 Check `TURSO_DATABASE_URL` starts with `libsql://` and the token has not expired
 (`turso db tokens create myworlddiary` issues a fresh one).
 
+**The passcode works on Netlify but not locally**
+Almost always the API, not the passcode. Only `netlify dev` serves the functions, so
+`npm run dev:vite` alone leaves `POST /api/login` unanswered. The passcode screen now
+names the cause instead of blaming the passcode:
+
+| What it says | What it means |
+|---|---|
+| _That passcode is not right._ | The server compared it and it did not match |
+| _The login endpoint is missing (404)…_ | Functions are not running — use `npm run dev` |
+| _The server could not check it: Missing required environment variable…_ | `.env` is not being read |
+| _Could not reach the server…_ | Nothing is listening, or you are offline |
+
+Note that the login rate limit lives in the database, which local and deployed share.
+Five wrong guesses locally will lock out the *local* IP bucket (`unknown`) with an
+escalating delay; the message says so explicitly, and Netlify is unaffected.
+
 **The API 404s locally**
-You are probably on port 5173. Use **8888** — only Netlify Dev serves the functions.
+Start it with `npm run dev`. Both 8888 and 5173 work then; 5173 alone does not.
 
 **Photos are not appearing**
 The first open of a place calls Wikimedia and caches the result. If nothing is found
@@ -415,23 +504,57 @@ renamed to `VITE_*`. Move it back behind the API.
 
 ```
 src/
-  components/   MapGlobe, BottomSheet, PlacePanel, PlaceForm,
-                TimelineScrubber, PasscodeGate, ImportReview
-  lib/          atlas (GeoJSON + tier aggregation)  geo (haversine, great-circle)
-                layers (MapLibre specs)  viewport (iOS gestures, DPR)
-                api  takeout  pwa
+  components/   MapGlobe, BottomSheet, PlacePanel, PlaceForm, TimelineScrubber,
+                PasscodeGate, ImportReview, BulkImport, PassportPages,
+                ThemeToggle, icons
+  lib/          atlas (GeoJSON + tier aggregation)  geo (haversine, bowed arcs)
+                layers (MapLibre specs, per theme)  viewport (iOS gestures, DPR)
+                csv (parser + fuzzy dates)  continents  theme  tags  api
+                takeout  pwa
   routes/       Globe  Passport
-  hooks/        useAtlas  useIsDesktop
+  hooks/        useAtlas  useIsDesktop  useTheme
 
 netlify/
-  functions/    atlas auth visits trips geocode photo export import import-takeout
+  functions/    atlas auth visits trips wishlist geocode photo export
+                import import-takeout import-bulk
   lib/          db auth http env places photos geocode rateLimit validate ids
                 (server-only — never imported from src/)
 
 db/             schema.ts  migrations/  migrate.ts  seed.ts
-scripts/        check-bundle-secrets.mjs  generate-icons.mjs
-public/         icons, manifest, service worker, and your own photos/
+scripts/        check-bundle-secrets.mjs  check-csp.mjs  generate-icons.mjs
+public/         icons, favicon.ico, manifest, service worker, _headers
+                (the production CSP), and your own photos/
 ```
+
+### Retuning every form field at once
+
+Every input, textarea and select wears one class, `.field`, defined in
+`src/index.css`. Four custom properties are its knobs — override them on `:root`
+and the whole app follows:
+
+```css
+:root {
+  --field-radius: 0.75rem;
+  --field-padding: 0.75rem 0.875rem;
+  --field-bg: color-mix(in oklab, var(--color-void) 50%, transparent);
+  --field-border: var(--color-line);
+}
+```
+
+`.field-sm` is the compact variant used by the dense CSV review rows, and
+`.field-warn` is the amber state for a value the app could not parse. The 16px
+minimum font size is deliberate: anything smaller makes iOS Safari zoom the page
+on focus, which leaves the map at the wrong scale.
+
+### A note on the two CSPs
+
+`public/_headers` holds the production Content-Security-Policy; `netlify.toml`
+holds a development one that differs in a single directive (`script-src` allows
+`'unsafe-inline'`). `netlify dev` applies netlify.toml's headers, and Vite's React
+Fast Refresh preamble is an inline `<script>` — under the strict policy it is
+blocked, React never mounts, and the local app is a blank page. `npm run build`
+runs `scripts/check-csp.mjs`, which fails if the strict policy is missing from
+`dist/`, so the relaxed one can never reach production unnoticed.
 
 ### Commands
 

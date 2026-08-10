@@ -1,11 +1,18 @@
 #!/usr/bin/env node
 /**
- * Generates the app icons as real PNGs.
+ * Generates the app icons as real PNGs, plus a favicon.ico.
  *
  * iOS requires a PNG for apple-touch-icon (it ignores SVG), and "Add to Home
  * Screen" falls back to a blurry screenshot without one. Rasterising here with
  * zlib keeps it a zero-dependency, reproducible build step rather than a
  * binary checked into the repo.
+ *
+ * The .ico matters more than it looks. The page used to declare only
+ * `rel="icon" type="image/svg+xml"`, which modern browsers honour — but plenty
+ * of things that show a site's icon do not read SVG and do not read the <link>
+ * either: they request /favicon.ico at the root, get the SPA's 404, and draw a
+ * broken-image placeholder. That is what a "crashed icon" in a link preview,
+ * a bookmark bar or a pinned tab actually is.
  *
  * Run: node scripts/generate-icons.mjs
  */
@@ -62,8 +69,23 @@ function noise(lat, lng) {
   return a + b + c
 }
 
-function isLand(lat, lng) {
-  for (const [cLat, cLng, rLat, rLng] of BLOBS) {
+/**
+ * At 16 or 32 pixels across, nineteen landmasses plus coastline noise is not a
+ * globe — it is dithered mush. The small sizes keep only the blobs big enough to
+ * survive, grown slightly so they still read as continents.
+ */
+function blobsFor(size) {
+  if (size > 48) return BLOBS
+  return BLOBS.filter(([, , rLat]) => rLat >= 11).map(([cLat, cLng, rLat, rLng]) => [
+    cLat,
+    cLng,
+    rLat * 1.25,
+    rLng * 1.25,
+  ])
+}
+
+function isLand(lat, lng, blobs) {
+  for (const [cLat, cLng, rLat, rLng] of blobs) {
     // Longitudes wrap, so measure the shorter way round the sphere.
     let dLng = lng - cLng
     if (dLng > 180) dLng -= 360
@@ -77,8 +99,11 @@ function isLand(lat, lng) {
 
 function render(size) {
   const px = new Uint8Array(size * size * 4)
+  const blobs = blobsFor(size)
   const c = size / 2
-  const r = size * 0.4
+  // Small icons are drawn edge to edge: at 16px, a 20% margin throws away more
+  // than half the pixels the globe had to work with.
+  const r = size <= 48 ? size * 0.47 : size * 0.4
   // Light from the upper left, so the sphere reads as a sphere.
   const lightX = -0.45
   const lightY = -0.5
@@ -114,7 +139,7 @@ function render(size) {
       const lng = Math.atan2(dx, dz) * (180 / Math.PI) + 78
 
       const wrapped = ((((lng + 180) % 360) + 360) % 360) - 180
-      const base = isLand(lat, wrapped) ? LAND : mix(OCEAN_A, OCEAN_B, (dz + 1) / 2.6)
+      const base = isLand(lat, wrapped, blobs) ? LAND : mix(OCEAN_A, OCEAN_B, (dz + 1) / 2.6)
 
       // Rim light along the terminator.
       const rim = Math.pow(1 - dz, 3) * 0.55
@@ -122,10 +147,12 @@ function render(size) {
     }
   }
 
-  // A single gold pin, the same colour the globe uses for visited places.
+  // A single gold pin, the same colour the globe uses for visited places. It is
+  // the only thing distinguishing this from any other blue globe, so at small
+  // sizes it gets proportionally bigger rather than vanishing.
   const pinX = Math.round(c + r * 0.16)
   const pinY = Math.round(c - r * 0.2)
-  const pinR = Math.max(2, size * 0.055)
+  const pinR = Math.max(2, size * (size <= 48 ? 0.13 : 0.055))
   for (let y = Math.floor(pinY - pinR); y <= Math.ceil(pinY + pinR); y++) {
     for (let x = Math.floor(pinX - pinR); x <= Math.ceil(pinX + pinR); x++) {
       if (x < 0 || y < 0 || x >= size || y >= size) continue
@@ -185,12 +212,54 @@ function toPng(px, size) {
   ])
 }
 
+/**
+ * Wraps PNGs in an ICO container.
+ *
+ * ICO is a directory of images, and since Vista each entry may be a whole PNG
+ * rather than a raw DIB — which is what makes writing one here a matter of
+ * concatenating the PNGs we already have behind a 6-byte header and a 16-byte
+ * entry each. A `height` byte of 0 would mean 256; nothing here is that large.
+ */
+function toIco(images) {
+  const header = Buffer.alloc(6)
+  header.writeUInt16LE(0, 0) // reserved
+  header.writeUInt16LE(1, 2) // type 1 = icon
+  header.writeUInt16LE(images.length, 4)
+
+  const directory = Buffer.alloc(16 * images.length)
+  let offset = header.length + directory.length
+
+  images.forEach(({ size, png }, i) => {
+    const at = i * 16
+    directory[at] = size >= 256 ? 0 : size
+    directory[at + 1] = size >= 256 ? 0 : size
+    directory[at + 2] = 0 // palette size; 0 for truecolour
+    directory[at + 3] = 0 // reserved
+    directory.writeUInt16LE(1, at + 4) // colour planes
+    directory.writeUInt16LE(32, at + 6) // bits per pixel
+    directory.writeUInt32LE(png.length, at + 8)
+    directory.writeUInt32LE(offset, at + 12)
+    offset += png.length
+  })
+
+  return Buffer.concat([header, directory, ...images.map((i) => i.png)])
+}
+
+const pngFor = (size) => toPng(render(size), size)
+
 for (const [name, size] of [
+  ['favicon-16.png', 16],
+  ['favicon-32.png', 32],
   ['apple-touch-icon.png', 180],
   ['icon-192.png', 192],
   ['icon-512.png', 512],
 ]) {
-  const file = join(publicDir, name)
-  writeFileSync(file, toPng(render(size), size))
+  writeFileSync(join(publicDir, name), pngFor(size))
   console.log(`✔ ${name} (${size}×${size})`)
 }
+
+// 48 is included for Windows taskbar and desktop shortcuts, which pick the
+// largest entry they can use and look poor scaling 32 up to it.
+const ico = toIco([16, 32, 48].map((size) => ({ size, png: pngFor(size) })))
+writeFileSync(join(publicDir, 'favicon.ico'), ico)
+console.log(`✔ favicon.ico (16, 32, 48 — ${(ico.length / 1024).toFixed(1)}KB)`)
