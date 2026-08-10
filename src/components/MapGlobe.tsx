@@ -266,6 +266,25 @@ export default function MapGlobe({
       dressStyle()
       map.resize()
     })
+
+    /**
+     * The safety net for the above.
+     *
+     * `load` fires once, and only if the style reaches a fully loaded state. A
+     * slow or failed sprite or glyph fetch can leave a perfectly usable map that
+     * never emits it — and because everything of ours is attached in that one
+     * handler, the symptom was an intermittently blank globe with the basemap
+     * present and not one pin on it.
+     *
+     * `styledata` fires on every style change including the initial one, so this
+     * catches that case. It is guarded on a layer of ours being absent, which
+     * makes it idempotent: dressStyle itself fires styledata by adding layers,
+     * and without the guard that would recurse.
+     */
+    map.on('styledata', () => {
+      if (!map.getLayer(LAYERS.countryDot)) dressStyle()
+    })
+
     dressStyleRef.current = dressStyle
 
     // A handle for poking at projection, layers and paint properties from the

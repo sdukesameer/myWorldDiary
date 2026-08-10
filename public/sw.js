@@ -63,6 +63,28 @@ self.addEventListener('message', (event) => {
   }
 })
 
+/**
+ * Tapping an "on this day" notification opens the place it was about.
+ *
+ * An already-open window is focused and navigated rather than a second one being
+ * opened, which is what stops a week of reminders leaving seven tabs behind.
+ */
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const url = event.notification.data?.url ?? '/'
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if (client.url.includes(self.location.origin)) {
+          return client.focus().then(() => client.navigate(url))
+        }
+      }
+      return self.clients.openWindow(url)
+    }),
+  )
+})
+
 async function networkFirst(request, cacheName) {
   try {
     const response = await fetch(request)

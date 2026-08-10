@@ -191,6 +191,36 @@ function feature(
   return { type: 'Feature', geometry: { type: 'Point', coordinates: [lng, lat] }, properties }
 }
 
+/**
+ * Narrows an index to the visits carrying a given tag.
+ *
+ * A whole new index rather than a filter passed down to the renderer: every tier
+ * aggregate, every arc and every total is derived from `visits`, so filtering at
+ * the source means the country bubbles, the journey lines and the distances all
+ * describe the filtered set automatically. Filtering later would have meant
+ * teaching each of them about tags separately.
+ *
+ * Wishes are left alone. They have no tags and no dates, and hiding somewhere you
+ * intend to go because it does not match a tag about where you have been would be
+ * the wrong answer.
+ */
+export function filterIndexByTag(index: AtlasIndex, tag: string | null): AtlasIndex {
+  if (!tag) return index
+
+  const visits = index.payload.visits.filter((v) => v.tags.includes(tag))
+  if (visits.length === index.payload.visits.length) return index
+
+  // Only the places those visits point at, so no empty dot is left behind.
+  const keep = new Set(visits.map((v) => v.placeId))
+  for (const wish of index.payload.wishes) keep.add(wish.placeId)
+
+  return buildIndex({
+    ...index.payload,
+    visits,
+    places: index.payload.places.filter((p) => keep.has(p.id)),
+  })
+}
+
 export function buildGeo(index: AtlasIndex): AtlasGeo {
   // --- Tier 3: the exact places, shown from zoom 10 up ---------------------
   const spots: GeoJSON.Feature[] = []

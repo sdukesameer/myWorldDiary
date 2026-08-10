@@ -277,6 +277,39 @@ export function IconFlag(props: IconProps) {
   )
 }
 
+/** Settings. */
+export function IconGear(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="3.2" />
+      <path d="M19.6 14.3a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.11a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.11A1.7 1.7 0 0 0 4.67 8.8a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.11a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.11a1.7 1.7 0 0 0-1.56 1.03z" />
+    </Svg>
+  )
+}
+
+/** Reminders. */
+export function IconBell({ filled, ...props }: IconProps & { filled?: boolean }) {
+  return (
+    <Svg {...props}>
+      <path
+        d="M18 8.5a6 6 0 1 0-12 0c0 5.2-2 6.5-2 6.5h16s-2-1.3-2-6.5z"
+        fill={filled ? 'currentColor' : 'none'}
+      />
+      <path d="M13.7 19a2 2 0 0 1-3.4 0" />
+    </Svg>
+  )
+}
+
+/** Tag filtering. */
+export function IconTag(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M11.2 3.5H19a1.5 1.5 0 0 1 1.5 1.5v7.8a1.5 1.5 0 0 1-.44 1.06l-6.2 6.2a1.5 1.5 0 0 1-2.12 0l-7.3-7.3a1.5 1.5 0 0 1 0-2.12l6.2-6.2a1.5 1.5 0 0 1 1.06-.44z" />
+      <circle cx="16.2" cy="7.8" r="1.5" fill="currentColor" stroke="none" />
+    </Svg>
+  )
+}
+
 /** Wishlist: somewhere you intend to go. */
 export function IconBookmark({ filled, ...props }: IconProps & { filled?: boolean }) {
   const path = 'M6 3.5h12v17l-6-4.3-6 4.3z'

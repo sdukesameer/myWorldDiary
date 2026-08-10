@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import BulkImport from '@/components/BulkImport'
-import ImportReview from '@/components/ImportReview'
 import PassportPages from '@/components/PassportPages'
+import Settings from '@/components/Settings'
 import type { AtlasPlace } from '@shared/types'
 import { useAtlas, ATLAS_KEY } from '@/hooks/useAtlas'
 import { formatVisitDate } from '@/lib/atlas'
@@ -13,15 +12,16 @@ import { flagEmoji, formatKm, haversineKm } from '@/lib/geo'
 import { UnauthorizedError, api } from '@/lib/api'
 import ThemeToggle from '@/components/ThemeToggle'
 import type { ThemeChoice } from '@/lib/theme'
+import { tripStats } from '@/lib/trips'
 import {
   IconBookmark,
   IconChevronLeft,
   IconChevronRight,
-  IconDownload,
   IconFlag,
+  IconGear,
   IconSpinner,
-  IconTable,
-  IconUpload,
+  IconSuitcase,
+  IconTrash,
 } from '@/components/icons'
 
 /** UN member states plus observers — the denominator for "% of the world". */
@@ -43,12 +43,72 @@ export default function PassportRoute({
 }: PassportRouteProps) {
   const { index, isLoading, error } = useAtlas()
   const queryClient = useQueryClient()
-  const [sheet, setSheet] = useState<'none' | 'csv' | 'takeout'>('none')
+  const [showSettings, setShowSettings] = useState(false)
   const [showAllVisits, setShowAllVisits] = useState(false)
+  /** Entry ids ticked for deletion. */
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [deleting, setDeleting] = useState(false)
 
   useEffect(() => {
     if (error instanceof UnauthorizedError) onLocked()
   }, [error, onLocked])
+
+  const refresh = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: ATLAS_KEY }),
+    [queryClient],
+  )
+
+  const allSelected = Boolean(index) && selected.size === index!.chronological.length
+
+  const toggleOne = useCallback((id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
+
+  const toggleAll = useCallback(() => {
+    if (!index) return
+    setSelected((prev) =>
+      prev.size === index.chronological.length
+        ? new Set()
+        : new Set(index.chronological.map((v) => v.id)),
+    )
+  }, [index])
+
+  /**
+   * Removes every ticked entry in one request.
+   *
+   * One confirm for the whole selection rather than one per row — the point of
+   * selecting twelve things is not to then answer twelve dialogs.
+   */
+  const deleteSelected = useCallback(async () => {
+    const ids = [...selected]
+    if (!ids.length || deleting) return
+    if (
+      !window.confirm(
+        `Delete ${ids.length} ${ids.length === 1 ? 'entry' : 'entries'}? This cannot be undone.`,
+      )
+    ) {
+      return
+    }
+
+    setDeleting(true)
+    try {
+      await api.deleteVisits(ids)
+      setSelected(new Set())
+      refresh()
+    } catch (err) {
+      if (err instanceof UnauthorizedError) onLocked()
+      else window.alert('Could not delete those entries. Nothing was changed.')
+    } finally {
+      setDeleting(false)
+    }
+  }, [selected, deleting, refresh, onLocked])
+
+  const trips = useMemo(() => (index ? tripStats(index) : []), [index])
 
   const stats = useMemo(() => {
     if (!index) return null
@@ -174,7 +234,6 @@ export default function PassportRoute({
 
   const worldPercent = (stats.countries.length / COUNTRIES_IN_WORLD) * 100
   const equatorLaps = stats.totalKm / EQUATOR_KM
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ATLAS_KEY })
 
   return (
     /* h-dvh, not min-h-dvh.
@@ -200,15 +259,14 @@ export default function PassportRoute({
           className="ml-auto h-11 w-11"
           size={22}
         />
-        <a
-          href={api.exportUrl('json')}
-          download
-          aria-label="Download a full backup"
-          title="Download a full backup"
+        <button
+          onClick={() => setShowSettings(true)}
+          aria-label="Settings"
+          title="Settings — imports, backups and trips"
           className="grid h-11 w-11 place-items-center rounded-full text-ink-dim active:bg-raise"
         >
-          <IconDownload size={22} />
-        </a>
+          <IconGear size={22} />
+        </button>
       </header>
 
       <div className="space-y-7 px-4">
@@ -378,6 +436,55 @@ export default function PassportRoute({
           </section>
         )}
 
+        {/* --- trips ---
+            Now that visits group under a journey, the journey itself is worth
+            totalling: how long you were away, how far you went, how many
+            countries it touched. */}
+        {trips.length > 0 && (
+          <section>
+            <h2 className="mb-2 flex items-center gap-2 text-xs tracking-wide text-ink-faint uppercase">
+              <IconSuitcase size={15} />
+              Trips
+            </h2>
+            <ul className="space-y-2">
+              {trips.map((t) => (
+                <li key={t.trip.id} className="rounded-xl bg-slate-veil/60 p-3.5">
+                  <p className="font-medium">{t.trip.title}</p>
+                  <p className="mt-0.5 text-[12px] text-ink-faint">
+                    {formatVisitDate(t.firstOn, 'day')}
+                    {t.lastOn !== t.firstOn ? ` – ${formatVisitDate(t.lastOn, 'day')}` : ''}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
+                    {t.days !== null && (
+                      <span>
+                        <span className="font-semibold">{t.days}</span>{' '}
+                        <span className="text-ink-faint">{t.days === 1 ? 'day' : 'days'} away</span>
+                      </span>
+                    )}
+                    <span>
+                      <span className="font-semibold">{t.placeCount}</span>{' '}
+                      <span className="text-ink-faint">
+                        {t.placeCount === 1 ? 'place' : 'places'}
+                      </span>
+                    </span>
+                    <span>
+                      <span className="font-semibold">{formatKm(t.km)}</span>{' '}
+                      <span className="text-ink-faint">covered</span>
+                    </span>
+                    <span className="flex items-center gap-1">
+                      {t.countries.map((c) => (
+                        <span key={c} title={c}>
+                          {flagEmoji(c)}
+                        </span>
+                      ))}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <section className="space-y-2">
           <h2 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Milestones</h2>
 
@@ -447,73 +554,107 @@ export default function PassportRoute({
           </button>
 
           {showAllVisits && (
-            <ol className="mt-2 space-y-1">
-              {[...index.chronological].reverse().map((visit) => (
-                <li key={visit.id}>
-                  <Link
-                    to={`/?place=${visit.place.id}`}
-                    className="flex items-baseline gap-3 rounded-lg px-3 py-2 active:bg-raise"
-                  >
-                    <span className="w-24 shrink-0 text-[12px] text-ink-faint">
-                      {formatVisitDate(visit.visitedOn, visit.precision)}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-sm">
-                      {visit.place.name}
-                      {visit.title && <span className="text-ink-faint"> — {visit.title}</span>}
-                    </span>
-                    <span className="shrink-0 text-sm">{flagEmoji(visit.place.countryCode)}</span>
-                  </Link>
-                </li>
-              ))}
-            </ol>
+            <>
+              <div className="mt-2 flex items-center justify-between px-3 text-[12px]">
+                <button onClick={toggleAll} className="font-medium text-accent">
+                  {allSelected ? 'Clear selection' : `Select all ${index.chronological.length}`}
+                </button>
+                {selected.size > 0 && (
+                  <span className="text-ink-faint">{selected.size} selected</span>
+                )}
+              </div>
+
+              <ol className="mt-1 space-y-1">
+                {[...index.chronological].reverse().map((visit) => {
+                  const isChecked = selected.has(visit.id)
+                  return (
+                    <li key={visit.id}>
+                      <div
+                        className={`flex items-center gap-2 rounded-lg pr-3 transition-colors ${
+                          isChecked ? 'bg-accent/10' : ''
+                        }`}
+                      >
+                        {/* A real checkbox, so the whole row stays a link and the
+                            two actions never fight over the same tap. */}
+                        <label className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleOne(visit.id)}
+                            aria-label={`Select ${visit.place.name}, ${formatVisitDate(visit.visitedOn, visit.precision)}`}
+                            className="h-[18px] w-[18px] accent-[var(--color-accent)]"
+                          />
+                        </label>
+                        <Link
+                          to={`/?place=${visit.place.id}`}
+                          className="flex min-w-0 flex-1 items-baseline gap-3 py-2"
+                        >
+                          <span className="w-24 shrink-0 text-[12px] text-ink-faint">
+                            {formatVisitDate(visit.visitedOn, visit.precision)}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate text-sm">
+                            {visit.place.name}
+                            {visit.title && (
+                              <span className="text-ink-faint"> — {visit.title}</span>
+                            )}
+                          </span>
+                          <span className="shrink-0 text-sm">
+                            {flagEmoji(visit.place.countryCode)}
+                          </span>
+                        </Link>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ol>
+            </>
           )}
         </section>
 
-        <section>
-          <h2 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Your data</h2>
-          <div className="space-y-2">
-            <DataAction
-              icon={<IconTable size={22} />}
-              title="Import a spreadsheet"
-              detail="A CSV of place names and dates. Coordinates are looked up for you and every row is checked before anything is saved."
-              onClick={() => setSheet('csv')}
-            />
-            <DataAction
-              icon={<IconUpload size={22} />}
-              title="Import from Google Takeout"
-              detail="Backfill years of travel from your photos' location data"
-              onClick={() => setSheet('takeout')}
-            />
-
-            <div className="grid grid-cols-2 gap-2">
-              <a
-                href={api.exportUrl('json')}
-                download
-                className="rounded-xl bg-slate-veil/60 p-3.5 text-center text-sm active:bg-slate-veil"
-              >
-                Backup (.json)
-              </a>
-              <a
-                href={api.exportUrl('geojson')}
-                download
-                className="rounded-xl bg-slate-veil/60 p-3.5 text-center text-sm active:bg-slate-veil"
-              >
-                Export (.geojson)
-              </a>
-            </div>
-            <p className="px-1 text-[11px] leading-relaxed text-ink-faint">
-              Your travel history is yours. The JSON backup restores everything; the GeoJSON opens
-              in any mapping tool.
-            </p>
-          </div>
-        </section>
+        <p className="px-1 text-[11px] leading-relaxed text-ink-faint">
+          Imports, backups and trip names live behind the gear at the top.
+        </p>
       </div>
 
-      {sheet === 'csv' && (
-        <BulkImport onClose={() => setSheet('none')} onImported={refresh} />
+      {/* --- delete bar ---
+          Appears the moment anything is ticked and floats above the scrolling
+          list, so the action stays reachable however far down you have selected. */}
+      {selected.size > 0 && (
+        <div
+          role="region"
+          aria-label="Selected entries"
+          className="fixed inset-x-0 bottom-0 z-30 px-3 pb-safe"
+        >
+          <div className="glass mx-auto mb-3 flex max-w-lg items-center gap-3 rounded-2xl px-3 py-2.5">
+            <button
+              onClick={() => setSelected(new Set())}
+              className="tap-target px-2 text-sm text-ink-dim"
+            >
+              Cancel
+            </button>
+            <span className="min-w-0 flex-1 truncate text-sm">
+              {selected.size} {selected.size === 1 ? 'entry' : 'entries'} selected
+            </span>
+            <button
+              onClick={deleteSelected}
+              disabled={deleting}
+              className="flex shrink-0 items-center gap-2 rounded-xl bg-rose px-4 py-2.5 font-medium text-void disabled:opacity-50"
+            >
+              {deleting ? <IconSpinner size={18} /> : <IconTrash size={18} />}
+              Delete
+            </button>
+          </div>
+        </div>
       )}
-      {sheet === 'takeout' && (
-        <ImportReview onClose={() => setSheet('none')} onImported={refresh} />
+
+      {showSettings && (
+        <Settings
+          index={index}
+          themeChoice={themeChoice}
+          onCycleTheme={onCycleTheme}
+          onChanged={refresh}
+          onClose={() => setShowSettings(false)}
+        />
       )}
     </div>
   )
@@ -587,38 +728,10 @@ function YearChart({ years }: { years: { year: number; count: number }[] }) {
 
 function Stat({ value, label }: { value: string; label: string }) {
   return (
-    <div className="rounded-2xl bg-slate-veil/60 p-4">
+    <div className="rounded-2xl bg-slate-veil/60 p-4 text-center">
       <p className="text-2xl font-semibold">{value}</p>
       <p className="text-xs text-ink-faint">{label}</p>
     </div>
-  )
-}
-
-function DataAction({
-  icon,
-  title,
-  detail,
-  onClick,
-}: {
-  icon: React.ReactNode
-  title: string
-  detail: string
-  onClick: () => void
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className="flex w-full items-center gap-3 rounded-xl bg-slate-veil/60 p-3.5 text-left active:bg-slate-veil"
-    >
-      <span className="shrink-0 text-accent">{icon}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block font-medium">{title}</span>
-        <span className="block text-sm leading-snug text-ink-faint">{detail}</span>
-      </span>
-      <span className="shrink-0 text-ink-faint">
-        <IconChevronRight size={20} />
-      </span>
-    </button>
   )
 }
 

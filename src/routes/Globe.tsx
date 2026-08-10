@@ -14,6 +14,9 @@ import { useIsDesktop } from '@/hooks/useIsDesktop'
 import { UnauthorizedError, api } from '@/lib/api'
 import ThemeToggle from '@/components/ThemeToggle'
 import BulkImport from '@/components/BulkImport'
+import TagFilter from '@/components/TagFilter'
+import { filterIndexByTag, buildGeo } from '@/lib/atlas'
+import { maybeShowOnThisDay } from '@/lib/notify'
 import type { ResolvedTheme, ThemeChoice } from '@/lib/theme'
 import {
   IconCompass,
@@ -60,6 +63,7 @@ export default function GlobeRoute({
   const [showArcs, setShowArcs] = useState(true)
   const [form, setForm] = useState<PlaceFormInitial | null>(null)
   const [importing, setImporting] = useState(false)
+  const [tag, setTag] = useState<string | null>(null)
 
   // A lapsed session should land on the passcode screen, not an error toast.
   useEffect(() => {
@@ -172,20 +176,55 @@ export default function GlobeRoute({
     [select],
   )
 
-  // Offered as one-tap chips in the form, so the same idea does not end up
-  // stored as "food", "Food" and "foodie" across three entries.
-  const knownTags = useMemo(() => {
+  // Every tag with its count: the filter menu shows both, and the add form takes
+  // just the names as one-tap chips so the same idea does not end up stored as
+  // "food", "Food" and "foodie" across three entries.
+  const tagCounts = useMemo(() => {
     if (!index) return []
     const counts = new Map<string, number>()
     for (const visit of index.payload.visits) {
-      for (const tag of visit.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+      for (const t of visit.tags) counts.set(t, (counts.get(t) ?? 0) + 1)
     }
     return [...counts.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .map(([tag]) => tag)
+      .map(([t, count]) => ({ tag: t, count }))
   }, [index])
 
-  if (isLoading || !index || !geo) {
+  const knownTags = useMemo(() => tagCounts.map((t) => t.tag), [tagCounts])
+
+  // A tag that stops existing (its last entry deleted or retagged) must not leave
+  // the globe filtered to nothing with no way back.
+  useEffect(() => {
+    if (tag && !knownTags.includes(tag)) setTag(null)
+  }, [tag, knownTags])
+
+  /**
+   * The filtered view of the diary.
+   *
+   * Filtering the index rather than the rendered layers means the country
+   * bubbles, the arcs and the timeline years all describe the filtered set for
+   * free — they are all derived from `visits`.
+   */
+  const view = useMemo(() => (index ? filterIndexByTag(index, tag) : null), [index, tag])
+  const viewGeo = useMemo(() => (view && tag ? buildGeo(view) : geo), [view, tag, geo])
+
+  // "On this day", once per day, if it is switched on in settings.
+  useEffect(() => {
+    if (!index) return
+    const now = new Date()
+    const monthDay = `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    const entries = index.chronological
+      .filter((v) => v.precision === 'day' && v.visitedOn.slice(5) === monthDay)
+      .map((v) => ({
+        year: v.visitedOn.slice(0, 4),
+        placeName: v.place.name,
+        placeId: v.place.id,
+        title: v.title,
+      }))
+    void maybeShowOnThisDay(entries)
+  }, [index])
+
+  if (isLoading || !index || !geo || !view || !viewGeo) {
     return (
       <div className="grid min-h-dvh place-items-center bg-void">
         <div className="text-accent" role="status" aria-label="Loading your diary">
@@ -195,12 +234,12 @@ export default function GlobeRoute({
     )
   }
 
-  const isEmpty = index.chronological.length === 0
+  const isEmpty = view.chronological.length === 0
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-void">
       <MapGlobe
-        geo={geo}
+        geo={viewGeo}
         selected={selected}
         onSelect={select}
         onLongPress={(lngLat) => setForm({ coordinate: lngLat })}
@@ -231,8 +270,9 @@ export default function GlobeRoute({
         >
           <h1 className="text-sm leading-tight font-semibold">myWorldDiary</h1>
           <p className="text-[11px] text-ink-faint">
-            {index.payload.places.length} places · {index.chronological.length} visits
+            {view.payload.places.length} places · {view.chronological.length} visits
             {index.payload.wishes.length > 0 && ` · ${index.payload.wishes.length} wished`}
+            {tag && ` · #${tag}`}
           </p>
         </button>
 
@@ -275,11 +315,29 @@ export default function GlobeRoute({
             <div className="mx-auto grid h-11 w-11 place-items-center text-accent">
               <IconCompass size={40} />
             </div>
-            <p className="mt-2 font-medium">Your diary is empty</p>
-            <p className="mt-1 text-sm text-ink-dim">
-              Tap the <span className="text-accent">+</span> button to add the first place, long-press
-              anywhere on the globe to drop a pin, or import a whole spreadsheet from the passport.
-            </p>
+            {tag ? (
+              <>
+                <p className="mt-2 font-medium">Nothing tagged #{tag}</p>
+                <p className="mt-1 text-sm text-ink-dim">
+                  Clear the filter to see the whole globe again.
+                </p>
+                <button
+                  onClick={() => setTag(null)}
+                  className="mt-3 rounded-xl bg-accent/15 px-4 py-2 text-sm font-medium text-accent"
+                >
+                  Clear filter
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="mt-2 font-medium">Your diary is empty</p>
+                <p className="mt-1 text-sm text-ink-dim">
+                  Tap the <span className="text-accent">+</span> button to add the first place,
+                  long-press anywhere on the globe to drop a pin, or use the import button above to
+                  bring in a whole spreadsheet.
+                </p>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -308,9 +366,11 @@ export default function GlobeRoute({
           <IconRoute size={26} />
         </button>
 
-        {index.years.length > 1 && (
+        <TagFilter tags={tagCounts} active={tag} onChange={setTag} />
+
+        {view.years.length > 1 && (
           <div className="min-w-0 flex-1">
-            <TimelineScrubber years={index.years} value={timeCutoff} onChange={setTimeCutoff} />
+            <TimelineScrubber years={view.years} value={timeCutoff} onChange={setTimeCutoff} />
           </div>
         )}
 

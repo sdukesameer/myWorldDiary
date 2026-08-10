@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { AtlasIndex, VisitWithPlace } from '@/lib/atlas'
 import { formatVisitDate, formatVisitRange } from '@/lib/atlas'
 import { flagEmoji } from '@/lib/geo'
+import { api } from '@/lib/api'
 import {
   IconChevronLeft,
   IconChevronRight,
   IconPin,
+  IconSpinner,
   IconStar,
   IconSuitcase,
 } from '@/components/icons'
@@ -51,6 +53,23 @@ export default function PassportPages({ index }: PassportPagesProps) {
   /** Which year or trip is selected, when grouping by one of them. */
   const [bucket, setBucket] = useState<string>('')
   const [at, setAt] = useState(0)
+
+  /**
+   * Photos resolved during this session, by place id.
+   *
+   * A place's photo is only on its row once something has asked for it, so an
+   * album of newly-imported places showed a flag for some pages and a photograph
+   * for others depending purely on which ones you had happened to open before.
+   * Paging now resolves what it needs and remembers it, so a page you have
+   * already seen never flickers back to the fallback — and because the server
+   * writes the URL to the place row as it resolves, the next reload has it
+   * without asking again.
+   *
+   * A Map in state rather than a ref: the render has to react to it arriving.
+   */
+  const [photos, setPhotos] = useState<Map<string, string | null>>(new Map())
+  /** Guards against two pages requesting the same place at once. */
+  const inFlight = useRef(new Set<string>())
 
   /** Newest first: the page you most want to see is the one you just added. */
   const newestFirst = useMemo(() => [...index.chronological].reverse(), [index.chronological])
@@ -98,6 +117,43 @@ export default function PassportPages({ index }: PassportPagesProps) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [pages.length])
+
+  /**
+   * Resolves the current page's photo, and the next one's.
+   *
+   * Prefetching one ahead is what makes paging feel instant instead of showing a
+   * flag for a beat every time. It is one extra request per page turn, and the
+   * server caches the answer on the place row forever.
+   */
+  useEffect(() => {
+    const wanted = [pages[at], pages[at + 1]]
+      .filter((v): v is VisitWithPlace => Boolean(v))
+      .map((v) => v.place)
+      .filter((p) => !p.photoUrl && !photos.has(p.id) && !inFlight.current.has(p.id))
+
+    if (!wanted.length) return
+    let cancelled = false
+
+    for (const place of wanted) {
+      inFlight.current.add(place.id)
+      api
+        .findPhoto({ placeId: place.id })
+        .then((result) => {
+          if (cancelled) return
+          // null is cached too: a place with no findable photo must not be asked
+          // about again every time you page past it.
+          setPhotos((prev) => new Map(prev).set(place.id, result.photoUrl))
+        })
+        .catch(() => {
+          if (!cancelled) setPhotos((prev) => new Map(prev).set(place.id, null))
+        })
+        .finally(() => inFlight.current.delete(place.id))
+    }
+
+    return () => {
+      cancelled = true
+    }
+  }, [pages, at, photos])
 
   function choose(next: Grouping) {
     setGrouping(next)
@@ -170,6 +226,8 @@ export default function PassportPages({ index }: PassportPagesProps) {
       {page ? (
         <PassportPage
           visit={page}
+          photoUrl={page.place.photoUrl ?? photos.get(page.place.id) ?? null}
+          resolving={!page.place.photoUrl && !photos.has(page.place.id)}
           tripTitle={page.tripId ? (index.tripsById.get(page.tripId)?.title ?? null) : null}
           canPrev={at > 0}
           canNext={at < pages.length - 1}
@@ -195,6 +253,8 @@ export default function PassportPages({ index }: PassportPagesProps) {
  */
 function PassportPage({
   visit,
+  photoUrl,
+  resolving,
   tripTitle,
   canPrev,
   canNext,
@@ -202,6 +262,10 @@ function PassportPage({
   onNext,
 }: {
   visit: VisitWithPlace
+  /** Either from the place row or resolved by the album. */
+  photoUrl: string | null
+  /** True while the lookup is still out, so the fallback can say so. */
+  resolving: boolean
   tripTitle: string | null
   canPrev: boolean
   canNext: boolean
@@ -214,27 +278,32 @@ function PassportPage({
   const year = visit.visitedOn.slice(0, 4)
 
   // Reset the broken-image state when paging to a different photo.
-  useEffect(() => setFailed(false), [place.photoUrl])
+  useEffect(() => setFailed(false), [photoUrl])
 
   return (
     <div className="relative overflow-hidden rounded-2xl bg-slate-veil">
       <div className="relative aspect-[4/5] w-full sm:aspect-[16/10]">
-        {place.photoUrl && !failed ? (
+        {photoUrl && !failed ? (
           <img
-            src={place.photoUrl}
+            src={photoUrl}
             alt={place.name}
             className="h-full w-full object-cover"
             loading="lazy"
             onError={() => setFailed(true)}
           />
         ) : (
-          /* No photo: the flag at scale, which still says where you were.
+          /* No photo yet: the flag at scale, which still says where you were.
              The ground is a fixed dark blue in both themes rather than a themed
              surface — the scrims above and below are white-on-dark by necessity
              (they have to work over an unknown photograph), so a pale light-mode
              fallback left the date and the place name invisible. */
           <div className="grid h-full w-full place-items-center bg-gradient-to-br from-[#1e3a5f] to-[#0b1020]">
             <span className="text-7xl opacity-80">{flagEmoji(place.countryCode)}</span>
+            {resolving && (
+              <span className="absolute bottom-1/3 text-white/60">
+                <IconSpinner size={22} />
+              </span>
+            )}
           </div>
         )}
 

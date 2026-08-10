@@ -1,5 +1,5 @@
 import type { Config } from '@netlify/functions'
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { requireAuth } from '../lib/auth.ts'
 import { getDb, schema } from '../lib/db.ts'
 import { fail, handler, json, methodNotAllowed, readJson } from '../lib/http.ts'
@@ -7,10 +7,31 @@ import { newId } from '../lib/ids.ts'
 import { pruneOrphanPlaces, upsertPlace } from '../lib/places.ts'
 import { ValidationError, parseVisitInput } from '../lib/validate.ts'
 
-function idFromPath(req: Request): string | null {
+/**
+ * Which of the two routes this request is for.
+ *
+ * Three outcomes rather than "an id or not", because DELETE now means different
+ * things on the collection and on an item, and "not an id" must not silently be
+ * read as "the collection".
+ *
+ * That distinction is load-bearing. When a function returns 404, Netlify Dev
+ * retries the same request against static fallbacks — `<path>.html`, `<path>.htm`,
+ * `<path>/index.html` — and those retries reach the function too. With
+ * `id === null` meaning "bulk delete", a genuine 404 from
+ * `DELETE /api/visits/<gone>` came back as the *bulk* endpoint's "send some ids"
+ * error, because `/api/visits/<gone>/index.html` parses as no id. Matching the
+ * path exactly and 404ing anything else keeps the real answer.
+ */
+type Route =
+  | { kind: 'collection' }
+  | { kind: 'item'; id: string }
+  | { kind: 'unknown' }
+
+function routeOf(req: Request): Route {
   const { pathname } = new URL(req.url)
-  const match = pathname.match(/\/api\/visits\/([^/]+)$/)
-  return match ? decodeURIComponent(match[1]!) : null
+  if (/\/api\/visits\/?$/.test(pathname)) return { kind: 'collection' }
+  const match = pathname.match(/\/api\/visits\/([^/]+)\/?$/)
+  return match ? { kind: 'item', id: decodeURIComponent(match[1]!) } : { kind: 'unknown' }
 }
 
 function nowSeconds() {
@@ -88,23 +109,55 @@ async function remove(id: string): Promise<Response> {
   return json({ deleted: id })
 }
 
+/** How many entries one bulk delete may remove. Guards a runaway client. */
+const MAX_BULK_DELETE = 500
+
+/**
+ * Deletes many entries in one request.
+ *
+ * The alternative — one DELETE per checked row — means fifty round trips for a
+ * fifty-row selection, and a half-finished delete if the network drops in the
+ * middle. Doing it in one statement makes the outcome all-or-nothing from the
+ * caller's point of view, and prunes orphaned places exactly once at the end
+ * rather than after every row.
+ */
+async function removeMany(req: Request): Promise<Response> {
+  const body = await readJson<{ ids?: unknown }>(req)
+  const ids = Array.isArray(body?.ids)
+    ? body.ids.filter((v): v is string => typeof v === 'string' && v.length > 0)
+    : []
+
+  if (!ids.length) return fail(422, 'invalid_input', 'Send { ids: ["vst_…", …] }')
+  if (ids.length > MAX_BULK_DELETE) {
+    return fail(422, 'too_many', `Delete at most ${MAX_BULK_DELETE} entries at a time`)
+  }
+
+  const db = getDb()
+  const result = await db.delete(schema.visits).where(inArray(schema.visits.id, ids))
+  const places = await pruneOrphanPlaces(db)
+
+  return json({ deleted: Number(result.rowsAffected ?? 0), deletedPlaces: places })
+}
+
 export default handler(async (req: Request) => {
   const denied = await requireAuth(req)
   if (denied) return denied
 
-  const id = idFromPath(req)
+  const route = routeOf(req)
+  if (route.kind === 'unknown') return fail(404, 'not_found')
 
   try {
     switch (req.method) {
       case 'POST':
-        if (id) return methodNotAllowed(['PATCH', 'DELETE'])
+        if (route.kind === 'item') return methodNotAllowed(['PATCH', 'DELETE'])
         return await create(req)
       case 'PATCH':
-        if (!id) return fail(400, 'missing_id', 'PATCH /api/visits/:id')
-        return await update(req, id)
+        if (route.kind !== 'item') return fail(400, 'missing_id', 'PATCH /api/visits/:id')
+        return await update(req, route.id)
       case 'DELETE':
-        if (!id) return fail(400, 'missing_id', 'DELETE /api/visits/:id')
-        return await remove(id)
+        // On an item it removes that one entry; on the collection it reads a
+        // list of ids from the body and removes all of them.
+        return route.kind === 'item' ? await remove(route.id) : await removeMany(req)
       default:
         return methodNotAllowed(['POST', 'PATCH', 'DELETE'])
     }

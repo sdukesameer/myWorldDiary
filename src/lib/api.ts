@@ -97,10 +97,28 @@ export const api = {
   deleteVisit: (id: string) =>
     request<{ deleted: string }>(`/api/visits/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
+  /** Removes many entries in one request — one round trip, one outcome. */
+  deleteVisits: (ids: string[]) =>
+    request<{ deleted: number; deletedPlaces: number }>('/api/visits', {
+      method: 'DELETE',
+      body: JSON.stringify({ ids }),
+    }),
+
   trips: () => request<{ trips: AtlasTrip[] }>('/api/trips'),
 
   createTrip: (body: Partial<AtlasTrip> & { title: string }) =>
     request<{ trip: AtlasTrip }>('/api/trips', { method: 'POST', body: JSON.stringify(body) }),
+
+  /** Renaming exists so a typo in a trip name does not mean recreating it. */
+  updateTrip: (id: string, body: Partial<AtlasTrip> & { title: string }) =>
+    request<{ trip: AtlasTrip }>(`/api/trips/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  /** The trip goes; its entries survive, ungrouped (visits.trip_id is SET NULL). */
+  deleteTrip: (id: string) =>
+    request<{ deleted: string }>(`/api/trips/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   geocode: (query: string, signal?: AbortSignal) =>
     request<{ results: GeocodeResult[] }>(`/api/geocode?q=${encodeURIComponent(query)}`, { signal }),
