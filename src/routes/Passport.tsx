@@ -13,12 +13,17 @@ import { UnauthorizedError, api } from '@/lib/api'
 import ThemeToggle from '@/components/ThemeToggle'
 import type { ThemeChoice } from '@/lib/theme'
 import { tripStats } from '@/lib/trips'
+import LoginDialog from '@/components/LoginDialog'
+import { READ_ONLY_MESSAGE, canEdit } from '@/lib/access'
+import type { Access } from '@/lib/access'
 import {
   IconBookmark,
   IconChevronLeft,
+  IconCheck,
   IconChevronRight,
   IconFlag,
   IconGear,
+  IconKey,
   IconSpinner,
   IconSuitcase,
   IconTrash,
@@ -34,12 +39,16 @@ interface PassportRouteProps {
   onLocked: () => void
   themeChoice: ThemeChoice
   onCycleTheme: () => void
+  access: Access
+  onSignedIn: () => void
 }
 
 export default function PassportRoute({
   onLocked,
   themeChoice,
   onCycleTheme,
+  access,
+  onSignedIn,
 }: PassportRouteProps) {
   const { index, isLoading, error } = useAtlas()
   const queryClient = useQueryClient()
@@ -49,14 +58,87 @@ export default function PassportRoute({
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [deleting, setDeleting] = useState(false)
 
-  useEffect(() => {
-    if (error instanceof UnauthorizedError) onLocked()
-  }, [error, onLocked])
-
   const refresh = useCallback(
     () => queryClient.invalidateQueries({ queryKey: ATLAS_KEY }),
     [queryClient],
   )
+  const [signingIn, setSigningIn] = useState(false)
+  const editable = canEdit(access)
+
+  /**
+   * Edits made in the list but not yet written.
+   *
+   * Held here rather than saved per keystroke: retagging twelve entries is one
+   * decision, and a request per character would be both slow and impossible to
+   * undo. The bar at the bottom is the commit point, and nothing reaches the
+   * database until it is pressed.
+   */
+  const [edits, setEdits] = useState<
+    Map<string, { visitedOn?: string; tripId?: string | null; tags?: string[] }>
+  >(new Map())
+  const [saving, setSaving] = useState(false)
+
+  const editOne = useCallback(
+    (id: string, change: { visitedOn?: string; tripId?: string | null; tags?: string[] }) => {
+      setEdits((prev) => {
+        const next = new Map(prev)
+        next.set(id, { ...next.get(id), ...change })
+        return next
+      })
+    },
+    [],
+  )
+
+  /**
+   * Writes the pending edits.
+   *
+   * One request per distinct change rather than one per row: twelve entries moved
+   * to the same trip is a single call. Rows are grouped by the exact change made,
+   * which for the common case — tick a run of entries, set one trip — collapses to
+   * one round trip.
+   */
+  const saveEdits = useCallback(async () => {
+    if (!edits.size || saving) return
+    setSaving(true)
+    try {
+      const byChange = new Map<string, { ids: string[]; set: Record<string, unknown> }>()
+      for (const [id, change] of edits) {
+        const key = JSON.stringify(change)
+        const bucket = byChange.get(key)
+        if (bucket) bucket.ids.push(id)
+        else byChange.set(key, { ids: [id], set: change as Record<string, unknown> })
+      }
+      for (const { ids, set } of byChange.values()) {
+        await api.patchVisits(ids, set)
+      }
+      setEdits(new Map())
+      setSelected(new Set())
+      refresh()
+    } catch (err) {
+      if (err instanceof UnauthorizedError) onLocked()
+      else window.alert('Could not save those changes.')
+    } finally {
+      setSaving(false)
+    }
+  }, [edits, saving, refresh, onLocked])
+
+  /** Applies one change to every ticked row at once. */
+  const applyToSelected = useCallback(
+    (change: { visitedOn?: string; tripId?: string | null; tags?: string[] }) => {
+      setEdits((prev) => {
+        const next = new Map(prev)
+        for (const id of selected) next.set(id, { ...next.get(id), ...change })
+        return next
+      })
+    },
+    [selected],
+  )
+
+  useEffect(() => {
+    if (error instanceof UnauthorizedError) onLocked()
+  }, [error, onLocked])
+
+
 
   const allSelected = Boolean(index) && selected.size === index!.chronological.length
 
@@ -196,6 +278,47 @@ export default function PassportRoute({
       (v) => v.visitedOn.slice(5) === monthDay && v.precision === 'day',
     )
 
+    /**
+     * Cities and places per country.
+     *
+     * "1.5% of the world" is technically true and completely useless as
+     * encouragement: it will read 1.5% for years. What actually moves is how much
+     * of the country you live in you have seen — 106 of these entries are in one
+     * country — so that is what gets counted.
+     *
+     * Counts, not percentages. There is no honest denominator for "how much of
+     * India" in this data: no table of Indian cities ships with the app, and
+     * inventing one would produce a number that looks precise and means nothing.
+     */
+    const coverage = new Map<
+      string,
+      { code: string; name: string; cities: Set<string>; places: number; visits: number }
+    >()
+    for (const place of index.payload.places) {
+      const visits = index.visitsByPlace.get(place.id)?.length ?? 0
+      if (!visits || !place.countryCode) continue
+      const row = coverage.get(place.countryCode) ?? {
+        code: place.countryCode,
+        name: place.countryName ?? place.countryCode,
+        cities: new Set<string>(),
+        places: 0,
+        visits: 0,
+      }
+      if (place.cityName) row.cities.add(place.cityName)
+      row.places += 1
+      row.visits += visits
+      coverage.set(place.countryCode, row)
+    }
+    const countryCoverage = [...coverage.values()]
+      .map((r) => ({ ...r, cityCount: r.cities.size }))
+      .sort((a, b) => b.visits - a.visits)
+
+    // Home is wherever you have been most; everything else is abroad.
+    const homeCode = countryCoverage[0]?.code ?? null
+    const domestic = countryCoverage.find((c) => c.code === homeCode)
+    const abroad = countryCoverage.filter((c) => c.code !== homeCode)
+    const abroadVisits = abroad.reduce((n, c) => n + c.visits, 0)
+
     // Wishes paired with their place, skipping any whose place has gone.
     const wishes = index.payload.wishes
       .map((wish) => ({ wish, place: index.placesById.get(wish.placeId) }))
@@ -203,6 +326,10 @@ export default function PassportRoute({
 
     return {
       wishes,
+      countryCoverage,
+      domestic,
+      abroad,
+      abroadVisits,
       countries: countryList,
       continentCounts,
       cityCount: cities.size,
@@ -259,14 +386,25 @@ export default function PassportRoute({
           className="ml-auto h-11 w-11"
           size={22}
         />
-        <button
-          onClick={() => setShowSettings(true)}
-          aria-label="Settings"
-          title="Settings — imports, backups and trips"
-          className="grid h-11 w-11 place-items-center rounded-full text-ink-dim active:bg-raise"
-        >
-          <IconGear size={22} />
-        </button>
+        {editable ? (
+          <button
+            onClick={() => setShowSettings(true)}
+            aria-label="Settings"
+            title="Settings — imports, backups and trips"
+            className="grid h-11 w-11 place-items-center rounded-full text-ink-dim active:bg-raise"
+          >
+            <IconGear size={22} />
+          </button>
+        ) : (
+          <button
+            onClick={() => setSigningIn(true)}
+            aria-label="Sign in to edit"
+            title={READ_ONLY_MESSAGE}
+            className="grid h-11 w-11 place-items-center rounded-full text-emerald active:bg-raise"
+          >
+            <IconKey size={22} />
+          </button>
+        )}
       </header>
 
       <div className="space-y-7 px-4">
@@ -413,6 +551,58 @@ export default function PassportRoute({
                 </span>
               ))}
             </div>
+          </section>
+        )}
+
+        {/* --- coverage ---
+            The per-country breakdown, which is the number that actually changes
+            as you travel. */}
+        {stats.countryCoverage.length > 0 && (
+          <section>
+            <h2 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Coverage</h2>
+
+            {stats.domestic && (
+              <p className="mb-2 px-1 text-[13px] leading-relaxed text-ink-dim">
+                <span className="font-semibold text-ink">
+                  {stats.domestic.cityCount}{' '}
+                  {stats.domestic.cityCount === 1 ? 'city' : 'cities'}
+                </span>{' '}
+                in {stats.domestic.name}, and{' '}
+                <span className="font-semibold text-ink">{stats.abroadVisits}</span>{' '}
+                {stats.abroadVisits === 1 ? 'entry' : 'entries'} abroad across{' '}
+                {stats.abroad.length} {stats.abroad.length === 1 ? 'country' : 'countries'}.
+              </p>
+            )}
+
+            <ul className="space-y-1.5">
+              {stats.countryCoverage.map((c) => (
+                <li
+                  key={c.code}
+                  className="flex items-center gap-3 rounded-xl bg-slate-veil/60 p-3"
+                >
+                  <span className="shrink-0 text-2xl leading-none">{flagEmoji(c.code)}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{c.name}</span>
+                    <span className="block text-[12px] text-ink-faint">
+                      {c.cityCount} {c.cityCount === 1 ? 'city' : 'cities'} · {c.places}{' '}
+                      {c.places === 1 ? 'place' : 'places'} · {c.visits}{' '}
+                      {c.visits === 1 ? 'visit' : 'visits'}
+                    </span>
+                  </span>
+                  {/* A bar relative to your own best country, not to the world —
+                      it answers "where have I spent my travelling", which is a
+                      question this data can actually answer. */}
+                  <span className="h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-raise-strong">
+                    <span
+                      className="block h-full rounded-full bg-accent"
+                      style={{
+                        width: `${Math.max((c.visits / (stats.countryCoverage[0]?.visits || 1)) * 100, 4)}%`,
+                      }}
+                    />
+                  </span>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
 
@@ -575,7 +765,11 @@ export default function PassportRoute({
 
           {showAllVisits && (
             <>
-              <div className="mt-2 flex items-center justify-between px-3 text-[12px]">
+              <div
+                className={`mt-2 flex items-center justify-between px-3 text-[12px] ${
+                  editable ? '' : 'hidden'
+                }`}
+              >
                 <button onClick={toggleAll} className="font-medium text-accent">
                   {allSelected ? 'Clear selection' : `Select all ${index.chronological.length}`}
                 </button>
@@ -584,6 +778,43 @@ export default function PassportRoute({
                 )}
               </div>
 
+              {/* One change, applied to everything ticked. */}
+              {selected.size > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-2 rounded-xl bg-void/50 p-2.5">
+                  <select
+                    onChange={(e) => {
+                      applyToSelected({ tripId: e.target.value || null })
+                      e.currentTarget.selectedIndex = 0
+                    }}
+                    aria-label={`Set the trip for ${selected.size} entries`}
+                    className="field field-sm min-w-0 flex-1 text-[12px]"
+                  >
+                    <option value="__">Move {selected.size} to a trip…</option>
+                    <option value="">No trip</option>
+                    {[...index.tripsById.values()].map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    placeholder={`Set tags on ${selected.size}…`}
+                    aria-label="Tags for the selected entries"
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter') return
+                      e.preventDefault()
+                      const tags = e.currentTarget.value
+                        .split(/[,;|]/)
+                        .map((t) => t.trim().toLowerCase())
+                        .filter(Boolean)
+                      if (tags.length) applyToSelected({ tags })
+                      e.currentTarget.value = ''
+                    }}
+                    className="field field-sm min-w-0 flex-1 text-[12px]"
+                  />
+                </div>
+              )}
+
               <ol className="mt-1 space-y-1">
                 {[...index.chronological].reverse().map((visit) => {
                   const isChecked = selected.has(visit.id)
@@ -591,12 +822,20 @@ export default function PassportRoute({
                     <li key={visit.id}>
                       <div
                         className={`flex items-center gap-2 rounded-lg pr-3 transition-colors ${
-                          isChecked ? 'bg-accent/10' : ''
+                          edits.has(visit.id)
+                            ? 'bg-gold/10 ring-1 ring-gold/30'
+                            : isChecked
+                              ? 'bg-accent/10'
+                              : ''
                         }`}
                       >
                         {/* A real checkbox, so the whole row stays a link and the
                             two actions never fight over the same tap. */}
-                        <label className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center">
+                        <label
+                          className={`grid h-11 w-11 shrink-0 cursor-pointer place-items-center ${
+                            editable ? '' : 'hidden'
+                          }`}
+                        >
                           <input
                             type="checkbox"
                             checked={isChecked}
@@ -605,23 +844,79 @@ export default function PassportRoute({
                             className="h-[18px] w-[18px] accent-[var(--color-accent)]"
                           />
                         </label>
-                        <Link
-                          to={`/?place=${visit.place.id}`}
-                          className="flex min-w-0 flex-1 items-baseline gap-3 py-2"
-                        >
-                          <span className="w-24 shrink-0 text-[12px] text-ink-faint">
-                            {formatVisitDate(visit.visitedOn, visit.precision)}
-                          </span>
-                          <span className="min-w-0 flex-1 truncate text-sm">
-                            {visit.place.name}
-                            {visit.title && (
-                              <span className="text-ink-faint"> — {visit.title}</span>
-                            )}
-                          </span>
-                          <span className="shrink-0 text-sm">
-                            {flagEmoji(visit.place.countryCode)}
-                          </span>
-                        </Link>
+                        {editable ? (
+                          /* Date and trip are editable in place; the place itself is
+                             not — that is what the entry *is*, and changing it here
+                             would be a way to silently move a memory. */
+                          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 py-1.5">
+                            <input
+                              type="date"
+                              value={edits.get(visit.id)?.visitedOn ?? visit.visitedOn}
+                              onChange={(e) => editOne(visit.id, { visitedOn: e.target.value })}
+                              aria-label={`Date for ${visit.place.name}`}
+                              className="field field-sm w-[9.5rem] shrink-0"
+                            />
+                            <Link
+                              to={`/?place=${visit.place.id}`}
+                              className="min-w-0 flex-1 truncate text-sm underline-offset-2 hover:underline"
+                            >
+                              {visit.place.name}
+                              {visit.title && (
+                                <span className="text-ink-faint"> — {visit.title}</span>
+                              )}
+                            </Link>
+                            <select
+                              value={edits.get(visit.id)?.tripId ?? visit.tripId ?? ''}
+                              onChange={(e) =>
+                                editOne(visit.id, { tripId: e.target.value || null })
+                              }
+                              aria-label={`Trip for ${visit.place.name}`}
+                              className="field field-sm w-36 shrink-0 text-[12px]"
+                            >
+                              <option value="">No trip</option>
+                              {[...index.tripsById.values()].map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.title}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              value={(edits.get(visit.id)?.tags ?? visit.tags).join(', ')}
+                              onChange={(e) =>
+                                editOne(visit.id, {
+                                  tags: e.target.value
+                                    .split(/[,;|]/)
+                                    .map((t) => t.trim().toLowerCase())
+                                    .filter(Boolean),
+                                })
+                              }
+                              placeholder="tags"
+                              aria-label={`Tags for ${visit.place.name}`}
+                              className="field field-sm w-40 shrink-0 text-[12px]"
+                            />
+                            <span className="shrink-0 text-sm">
+                              {flagEmoji(visit.place.countryCode)}
+                            </span>
+                          </div>
+                        ) : (
+                          <Link
+                            to={`/?place=${visit.place.id}`}
+                            className="flex min-w-0 flex-1 items-baseline gap-3 py-2"
+                          >
+                            <span className="w-24 shrink-0 text-[12px] text-ink-faint">
+                              {formatVisitDate(visit.visitedOn, visit.precision)}
+                            </span>
+                            <span className="min-w-0 flex-1 truncate text-sm">
+                              {visit.place.name}
+                              {visit.title && (
+                                <span className="text-ink-faint"> — {visit.title}</span>
+                              )}
+                            </span>
+                            <span className="shrink-0 text-sm">
+                              {flagEmoji(visit.place.countryCode)}
+                            </span>
+                          </Link>
+                        )}
                       </div>
                     </li>
                   )
@@ -639,7 +934,35 @@ export default function PassportRoute({
       {/* --- delete bar ---
           Appears the moment anything is ticked and floats above the scrolling
           list, so the action stays reachable however far down you have selected. */}
-      {selected.size > 0 && (
+      {edits.size > 0 && (
+        <div
+          role="region"
+          aria-label="Unsaved changes"
+          className="fixed inset-x-0 bottom-0 z-30 px-3 pb-safe"
+        >
+          <div className="glass mx-auto mb-3 flex max-w-lg items-center gap-3 rounded-2xl px-3 py-2.5">
+            <button
+              onClick={() => setEdits(new Map())}
+              className="tap-target px-2 text-sm text-ink-dim"
+            >
+              Discard
+            </button>
+            <span className="min-w-0 flex-1 truncate text-sm">
+              {edits.size} {edits.size === 1 ? 'entry' : 'entries'} changed
+            </span>
+            <button
+              onClick={saveEdits}
+              disabled={saving}
+              className="flex shrink-0 items-center gap-2 rounded-xl bg-accent px-4 py-2.5 font-medium text-void disabled:opacity-50"
+            >
+              {saving ? <IconSpinner size={18} /> : <IconCheck size={18} />}
+              Save
+            </button>
+          </div>
+        </div>
+      )}
+
+      {selected.size > 0 && edits.size === 0 && (
         <div
           role="region"
           aria-label="Selected entries"
@@ -665,6 +988,16 @@ export default function PassportRoute({
             </button>
           </div>
         </div>
+      )}
+
+      {signingIn && (
+        <LoginDialog
+          onUnlocked={() => {
+            setSigningIn(false)
+            onSignedIn()
+          }}
+          onClose={() => setSigningIn(false)}
+        />
       )}
 
       {showSettings && (

@@ -11,6 +11,7 @@ import {
   IconChevronRight,
   IconPencil,
   IconPin,
+  IconPlus,
   IconStar,
   IconSuitcase,
   IconTrash,
@@ -28,6 +29,10 @@ interface PlacePanelProps {
   onToggleWish: (place: AtlasPlace) => void
   /** Opens the add-place form pre-filled with a wished-for place. */
   onVisitWish: (place: AtlasPlace) => void
+  /** Another visit to somewhere already in the diary, location pre-selected. */
+  onAddEntry: (place: AtlasPlace) => void
+  /** False for a read-only visitor: the buttons stay, inert and greyed. */
+  editable?: boolean
   onClose: () => void
 }
 
@@ -46,6 +51,8 @@ export default function PlacePanel({
   onDeleteVisit,
   onToggleWish,
   onVisitWish,
+  onAddEntry,
+  editable = true,
   onClose,
 }: PlacePanelProps) {
   // A wishlist pin: the id is the wish's, not the place's.
@@ -57,6 +64,7 @@ export default function PlacePanel({
       <WishDetail
         place={place}
         note={wish.note}
+        editable={editable}
         onVisit={() => onVisitWish(place)}
         onRemove={() => onToggleWish(place)}
         onClose={onClose}
@@ -78,6 +86,8 @@ export default function PlacePanel({
         )}
         onEditVisit={onEditVisit}
         onDeleteVisit={onDeleteVisit}
+        onAddEntry={() => onAddEntry(place)}
+        editable={editable}
         onClose={onClose}
       />
     )
@@ -119,12 +129,14 @@ function CloseButton({ onClose }: { onClose: () => void }) {
 function WishDetail({
   place,
   note,
+  editable,
   onVisit,
   onRemove,
   onClose,
 }: {
   place: AtlasPlace
   note: string | null
+  editable: boolean
   onVisit: () => void
   onRemove: () => void
   onClose: () => void
@@ -147,7 +159,7 @@ function WishDetail({
 
       {note && <p className="mt-3 text-sm leading-relaxed whitespace-pre-wrap text-ink-dim">{note}</p>}
 
-      <div className="mt-4 flex gap-2">
+      <div className={`mt-4 flex gap-2 ${editable ? '' : 'hidden'}`}>
         <button
           onClick={onVisit}
           className="tap-target flex flex-1 items-center justify-center gap-2 rounded-xl bg-accent py-3 font-medium text-void"
@@ -176,6 +188,8 @@ function SpotDetail({
   nearbyWishes,
   onEditVisit,
   onDeleteVisit,
+  onAddEntry,
+  editable,
   onClose,
 }: {
   place: AtlasPlace
@@ -186,6 +200,8 @@ function SpotDetail({
   nearbyWishes: { placeId: string; wishId: string; name: string; km: number }[]
   onEditVisit: (v: AtlasVisit) => void
   onDeleteVisit: (v: AtlasVisit) => void
+  onAddEntry: () => void
+  editable: boolean
   onClose: () => void
 }) {
   const [photo, setPhoto] = useState(place.photoUrl)
@@ -296,6 +312,20 @@ function SpotDetail({
           </div>
         )}
 
+        {/* --- another visit here ---
+            Somewhere you have been twice you will go a third time, and searching
+            for a place already on the screen to record it is absurd. The location
+            is already known, so this skips straight to the date. */}
+        {editable && (
+          <button
+            onClick={onAddEntry}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-accent/40 py-3 font-medium text-accent active:bg-accent/10"
+          >
+            <IconPlus size={19} />
+            Add entry
+          </button>
+        )}
+
         {ordered.map((visit) => (
           <article key={visit.id} className="rounded-xl bg-void/40 p-3.5">
             <div className="flex items-start justify-between gap-3">
@@ -343,22 +373,24 @@ function SpotDetail({
               </div>
             )}
 
-            <div className="mt-3 flex gap-2">
-              <button
-                onClick={() => onEditVisit(visit)}
-                className="tap-target flex items-center gap-1.5 rounded-lg bg-raise px-3 text-sm text-ink-dim active:bg-raise-strong"
-              >
-                <IconPencil size={17} />
-                Edit
-              </button>
-              <button
-                onClick={() => onDeleteVisit(visit)}
-                className="tap-target flex items-center gap-1.5 rounded-lg px-3 text-sm text-rose/80 active:bg-rose/10"
-              >
-                <IconTrash size={17} />
-                Delete
-              </button>
-            </div>
+            {editable && (
+              <div className="mt-3 flex gap-2">
+                <button
+                  onClick={() => onEditVisit(visit)}
+                  className="tap-target flex items-center gap-1.5 rounded-lg bg-raise px-3 text-sm text-ink-dim active:bg-raise-strong"
+                >
+                  <IconPencil size={17} />
+                  Edit
+                </button>
+                <button
+                  onClick={() => onDeleteVisit(visit)}
+                  className="tap-target flex items-center gap-1.5 rounded-lg px-3 text-sm text-rose/80 active:bg-rose/10"
+                >
+                  <IconTrash size={17} />
+                  Delete
+                </button>
+              </div>
+            )}
           </article>
         ))}
       </div>

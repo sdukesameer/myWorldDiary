@@ -10,6 +10,8 @@ interface BackupFile {
   trips?: (typeof schema.trips.$inferInsert)[]
   /** Added in version 2; absent from every version 1 backup. */
   wishlist?: (typeof schema.wishlist.$inferInsert)[]
+  /** Added in version 3. */
+  pins?: (typeof schema.pins.$inferInsert)[]
 }
 
 /**
@@ -20,7 +22,7 @@ interface BackupFile {
  * has to keep restoring. Version 2 only *adds* a wishlist array, so a version 1
  * file is a version 2 file with one key missing.
  */
-const SUPPORTED_VERSIONS = [1, 2]
+const SUPPORTED_VERSIONS = [1, 2, 3]
 
 /**
  * Restores a backup produced by GET /api/export.
@@ -54,6 +56,7 @@ export default handler(async (req: Request) => {
   let places = 0
   let visits = 0
   let wishlist = 0
+  let pins = 0
 
   for (const trip of body.trips ?? []) {
     if (!trip?.id || !trip.title) continue
@@ -82,7 +85,14 @@ export default handler(async (req: Request) => {
     wishlist++
   }
 
-  return json({ restored: { trips, places, visits, wishlist } })
+  for (const pin of body.pins ?? []) {
+    if (!pin?.id || !pin.label) continue
+    if (!Number.isFinite(pin.lat) || !Number.isFinite(pin.lng)) continue
+    await db.insert(schema.pins).values(pin).onConflictDoNothing()
+    pins++
+  }
+
+  return json({ restored: { trips, places, visits, wishlist, pins } })
 })
 
 export const config: Config = { path: '/api/import' }

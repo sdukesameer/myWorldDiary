@@ -14,14 +14,20 @@ const LOGIN_BUCKET = 'login'
 async function login(req: Request): Promise<Response> {
   const ip = clientIp(req)
 
-  // 5 attempts per 15 minutes, then an exponentially growing lockout. This is
-  // what makes a single shared passcode safe to expose to the internet.
+  /**
+   * Three attempts, then 15 minutes, then 30, then an hour, doubling from there.
+   *
+   * A single shared passcode on a page anyone can load is only safe if guessing is
+   * expensive, and the cost has to grow: a fixed lockout just paces an attacker.
+   * `rateLimit` doubles `backoffSeconds` on each further breach within the window,
+   * so 900s gives exactly 15 / 30 / 60 / 120 minutes, capped at 24 hours.
+   */
   const verdict = await rateLimit({
     bucket: LOGIN_BUCKET,
     key: ip,
-    limit: 5,
+    limit: 3,
     windowSeconds: 15 * 60,
-    backoffSeconds: 60,
+    backoffSeconds: 15 * 60,
   })
 
   if (!verdict.allowed) {
@@ -52,7 +58,12 @@ export default handler(async (req: Request) => {
 
   if (pathname.endsWith('/session')) {
     if (req.method !== 'GET') return methodNotAllowed(['GET'])
-    return json({ authenticated: await isAuthenticated(req) })
+    // `publicRead` tells the client whether to render a read-only visitor view or
+    // the passcode screen. It is the one piece of configuration the browser needs.
+    return json({
+      authenticated: await isAuthenticated(req),
+      publicRead: env.publicRead,
+    })
   }
 
   if (pathname.endsWith('/logout')) {

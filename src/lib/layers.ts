@@ -21,6 +21,7 @@ export const SOURCES = {
   spots: 'mwd-spots',
   arcs: 'mwd-arcs',
   wishes: 'mwd-wishes',
+  pins: 'mwd-pins',
 } as const
 
 export const LAYERS = {
@@ -38,10 +39,13 @@ export const LAYERS = {
   wishGlow: 'mwd-wish-glow',
   wishDot: 'mwd-wish-dot',
   wishLabel: 'mwd-wish-label',
+  pinMark: 'mwd-pin-mark',
+  pinLabel: 'mwd-pin-label',
 } as const
 
 /** Every layer that should respond to a tap. Ordered most-specific first. */
 export const INTERACTIVE_LAYERS = [
+  LAYERS.pinMark,
   LAYERS.wishDot,
   LAYERS.spotDot,
   LAYERS.cityDot,
@@ -85,6 +89,7 @@ const PALETTE: Record<
     arcCasing: string
     wish: string
     wishGlow: string
+    pin: string
   }
 > = {
   light: {
@@ -103,6 +108,8 @@ const PALETTE: Record<
     // entirely, so the two can never be confused at a glance.
     wish: '#a78bfa',
     wishGlow: '#c4b5fd',
+    // Emerald: not the blue of a visit, not the violet of a wish.
+    pin: '#047857',
   },
   dark: {
     gold: '#fbbf24',
@@ -116,6 +123,7 @@ const PALETTE: Record<
     arcCasing: '#05070f',
     wish: '#c4b5fd',
     wishGlow: '#a78bfa',
+    pin: '#34d399',
   },
 }
 
@@ -165,13 +173,28 @@ function fadeBand(
 /** Dot size grows with how often you went there, damped by sqrt so one
  *  heavily-visited city does not dwarf everything else. */
 function sizeByVisits(base: number, scale: number) {
+  return sizeByCount('visitCount', base, scale)
+}
+
+/**
+ * The same, keyed on any count property.
+ *
+ * A city's bubble is sized by `placeCount` rather than `visitCount`: what makes
+ * Delhi worth a bigger dot than Ajmer is that you have been to fourteen distinct
+ * places in it, not that you passed through it more times. `sqrt` damps it so the
+ * biggest city is roughly three times the smallest rather than fourteen times —
+ * a dot that scales linearly with the count stops being a dot.
+ */
+function sizeByCount(property: string, base: number, scale: number) {
   return [
     'interpolate',
     ['linear'],
-    ['sqrt', ['coalesce', ['get', 'visitCount'], 1]],
+    ['sqrt', ['coalesce', ['get', property], 1]],
     1,
     base,
-    8,
+    // The top of the ramp is 16 rather than 8 for place counts, because a busy
+    // city genuinely reaches double figures where visit counts rarely do.
+    property === 'placeCount' ? 16 : 8,
     base + scale,
   ] as unknown as number
 }
@@ -239,7 +262,7 @@ export function cityLayers(theme: MapTheme): [CircleLayerSpecification, CircleLa
       type: 'circle',
       source: SOURCES.cities,
       paint: {
-        'circle-radius': sizeByVisits(19, 16),
+        'circle-radius': sizeByCount('placeCount', 19, 22),
         'circle-color': C.blueGlow,
         'circle-blur': 1,
         'circle-opacity': fadeBand(TIER.cityFadeIn, TIER.cityFadeOut, 0.36),
@@ -250,7 +273,7 @@ export function cityLayers(theme: MapTheme): [CircleLayerSpecification, CircleLa
       type: 'circle',
       source: SOURCES.cities,
       paint: {
-        'circle-radius': sizeByVisits(9.5, 6),
+        'circle-radius': sizeByCount('placeCount', 9.5, 9),
         'circle-color': C.blue,
         'circle-stroke-color': C.ring,
         'circle-stroke-width': RING_WIDTH,
@@ -417,6 +440,59 @@ export function wishLayers(
 }
 
 /**
+ * Your own named places — home, the office.
+ *
+ * Square rather than round, which is the whole point: every visited place on this
+ * map is a circle, so a different shape says "this is a different kind of thing"
+ * before any colour or label is read. They are drawn at all zooms and never
+ * filtered by the timeline, because home was home in every year.
+ */
+export function pinLayers(
+  theme: MapTheme,
+): [CircleLayerSpecification, SymbolLayerSpecification] {
+  const C = PALETTE[theme]
+
+  return [
+    {
+      id: LAYERS.pinMark,
+      type: 'circle',
+      source: SOURCES.pins,
+      paint: {
+        'circle-radius': ['case', ['get', 'isHome'], 9, 7.5] as unknown as number,
+        'circle-color': C.pin,
+        'circle-stroke-color': C.ring,
+        'circle-stroke-width': RING_WIDTH,
+        // MapLibre has no square circle, so the "different shape" is achieved by
+        // pairing the mark with an always-on label instead — a pin is the only
+        // thing on the map that is never anonymous.
+        'circle-opacity': 0.95,
+      },
+    },
+    {
+      id: LAYERS.pinLabel,
+      type: 'symbol',
+      source: SOURCES.pins,
+      layout: {
+        'text-field': ['get', 'name'],
+        'text-font': FONT_BOLD,
+        'text-size': 13,
+        'text-offset': [0, 1.15],
+        'text-anchor': 'top',
+        'text-padding': 4,
+        // Always drawn: the label *is* the identification for a pin.
+        'text-allow-overlap': true,
+        'text-ignore-placement': true,
+      },
+      paint: {
+        'text-color': C.labelInk,
+        'text-halo-color': C.labelHalo,
+        'text-halo-width': LABEL_HALO_WIDTH,
+      },
+    },
+  ]
+}
+
+/**
  * The journey lines: one solid light-blue arc per hop.
  *
  * Two passes over the same source, which is how a road is drawn on any real map
@@ -457,12 +533,24 @@ export function arcLayers(theme: MapTheme): [LineLayerSpecification, LineLayerSp
     6.6,
   ] as unknown as number
 
-  // Every arc is the same light blue, so the routes read as one network rather
-  // than as a palette. Trips still carry a `color` on the feature and the panel
-  // still shows which trip a visit belonged to — swap this for
-  //   ['coalesce', ['get', 'color'], C.arcLine]
-  // to colour the lines per trip again.
-  const color = C.arcLine
+  /**
+   * A colour per journey, switching to a colour per day once you are close in.
+   *
+   * `step` rather than `interpolate`: a hard switch at zoom 9 is unambiguous, and
+   * blending between two per-feature colours would spend most of the zoom range
+   * showing a muddy average of the two things it is trying to distinguish.
+   *
+   * Zoom 9 is roughly "one city fills the screen" — the point at which every arc
+   * on screen belongs to the same trip, so the trip colour has stopped
+   * distinguishing anything and the day becomes the useful question.
+   */
+  const color = [
+    'step',
+    ['zoom'],
+    ['coalesce', ['get', 'color'], C.arcLine],
+    9,
+    ['coalesce', ['get', 'dayColor'], ['get', 'color'], C.arcLine],
+  ] as unknown as string
 
   return [
     {

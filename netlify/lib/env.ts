@@ -36,6 +36,24 @@ export const env = {
     const raw = Number(process.env.SESSION_TTL_DAYS ?? 30)
     return Number.isFinite(raw) && raw > 0 ? raw : 30
   },
+  /**
+   * Whether anyone may read the diary without the passcode.
+   *
+   * Off unless explicitly set. Publishing a personal diary is not something a
+   * deployment should start doing as a side effect of an upgrade — crawlers and
+   * caches keep copies, so the decision has to be made once, deliberately, by
+   * setting PUBLIC_READ=true.
+   *
+   * Even when on, this only opens *reads of your own data*. Every write stays
+   * behind the passcode, and so do the geocoding and photo proxies: those make
+   * outbound requests on this deployment's behalf, and an unauthenticated one is
+   * an open relay that would get the free upstream services to block us.
+   */
+  get publicRead() {
+    const raw = (process.env.PUBLIC_READ ?? '').trim().toLowerCase()
+    return raw === 'true' || raw === '1'
+  },
+
   get isProduction() {
     return process.env.NODE_ENV === 'production' || process.env.CONTEXT === 'production'
   },

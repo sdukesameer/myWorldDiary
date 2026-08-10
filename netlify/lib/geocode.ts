@@ -79,6 +79,8 @@ function fromPhoton(f: PhotonFeature): GeocodeResult | null {
     cityName: p.city ?? p.district ?? p.county ?? null,
     osmId: p.osm_id ? `${p.osm_type ?? 'N'}${p.osm_id}` : null,
     kind: kindFromPhoton(p.type),
+    osmKey: p.osm_key ?? null,
+    osmValue: p.osm_value ?? null,
   }
 }
 
@@ -249,6 +251,8 @@ export async function reverseMany(
 interface NominatimPlace {
   lat: string
   lon: string
+  category?: string
+  type?: string
   name?: string
   display_name?: string
   osm_id?: number
@@ -287,6 +291,10 @@ function fromNominatim(p: NominatimPlace): GeocodeResult | null {
     cityName: a.city ?? a.town ?? a.village ?? null,
     osmId: p.osm_id ? `${(p.osm_type ?? 'n')[0]!.toUpperCase()}${p.osm_id}` : null,
     kind,
+    // Nominatim reports the class differently; `type` is the closest equivalent
+    // and is enough for the tag mapping to work off.
+    osmKey: p.category ?? null,
+    osmValue: p.type ?? null,
   }
 }
 

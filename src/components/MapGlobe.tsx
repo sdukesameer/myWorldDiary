@@ -8,10 +8,12 @@ import {
   arcLayers,
   cityLayers,
   countryLayers,
+  pinLayers,
   spotLayers,
   wishLayers,
 } from '@/lib/layers'
 import type { MapTheme } from '@/lib/layers'
+import { IconMinus, IconPlus } from '@/components/icons'
 import {
   containSafariGestures,
   isTouchDevice,
@@ -31,7 +33,7 @@ import {
 //
 // Both styles here come from the same host and the same Noto Sans glyph
 // endpoint, so our own label layers survive a switch between them unchanged.
-const STYLE_URLS: Record<MapTheme, string> = {
+export const STYLE_URLS: Record<MapTheme, string> = {
   light: 'https://tiles.openfreemap.org/styles/liberty',
   dark: 'https://tiles.openfreemap.org/styles/dark',
 }
@@ -183,6 +185,7 @@ export default function MapGlobe({
     ensure(SOURCES.cities, data?.cities ?? EMPTY)
     ensure(SOURCES.spots, data?.spots ?? EMPTY)
     ensure(SOURCES.wishes, data?.wishes ?? EMPTY)
+    ensure(SOURCES.pins, data?.pins ?? EMPTY)
 
     // MapLibre resolves label collisions by layer order — the *earlier* layer
     // wins and the loser is simply not drawn. Appending our labels after the
@@ -198,6 +201,7 @@ export default function MapGlobe({
       ...cityLayers(mapTheme),
       ...spotLayers(mapTheme),
       ...wishLayers(mapTheme),
+      ...pinLayers(mapTheme),
     ]
 
     for (const spec of onTop) {
@@ -501,9 +505,43 @@ export default function MapGlobe({
   // The positioning lives on the wrapper and the sizing on the inner element,
   // so MapLibre's own `.maplibregl-map { position: relative }` (which it sets
   // on the container it is handed) can never fight our layout.
+  const zoomBy = (delta: number) => {
+    const map = mapRef.current
+    if (!map) return
+    // Round to the next whole level so repeated taps step predictably rather
+    // than drifting to fractional zooms.
+    const target = delta > 0 ? Math.floor(map.getZoom() + 1) : Math.ceil(map.getZoom() - 1)
+    map.easeTo({ zoom: target, duration: 260 })
+    lastInteractionRef.current = performance.now()
+  }
+
   return (
     <div className="absolute inset-0 touch-none">
       <div ref={containerRef} className="h-full w-full" aria-label="Globe of visited places" />
+
+      {/* --- zoom ---
+          Rendered here rather than as a MapLibre NavigationControl so it wears
+          the app's own glass styling, and stacked above the add button on the
+          right where a thumb already is. Pinch and scroll still do everything
+          these do; they exist for the times one hand is holding something. */}
+      <div className="pointer-events-none absolute right-0 bottom-24 z-10 flex flex-col gap-1.5 p-3 px-safe">
+        <button
+          onClick={() => zoomBy(1)}
+          aria-label="Zoom in"
+          title="Zoom in"
+          className="glass pointer-events-auto grid h-11 w-11 place-items-center rounded-xl text-ink active:scale-95"
+        >
+          <IconPlus size={22} />
+        </button>
+        <button
+          onClick={() => zoomBy(-1)}
+          aria-label="Zoom out"
+          title="Zoom out"
+          className="glass pointer-events-auto grid h-11 w-11 place-items-center rounded-xl text-ink active:scale-95"
+        >
+          <IconMinus size={22} />
+        </button>
+      </div>
     </div>
   )
 }

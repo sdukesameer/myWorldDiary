@@ -10,7 +10,9 @@ import { clearCachedDiary } from '@/lib/pwa'
 import { useTheme } from '@/hooks/useTheme'
 import { IconSpinner } from '@/components/icons'
 
-type AuthState = 'checking' | 'locked' | 'unlocked'
+import type { Access } from '@/lib/access'
+
+type AuthState = 'checking' | Access
 
 export default function App() {
   const [auth, setAuth] = useState<AuthState>('checking')
@@ -26,7 +28,10 @@ export default function App() {
     api
       .session()
       .then((r) => {
-        if (!cancelled) setAuth(r.authenticated ? 'unlocked' : 'locked')
+        if (cancelled) return
+        // A published deployment shows the diary to everyone; a private one still
+        // shows the passcode screen and nothing else.
+        setAuth(r.authenticated ? 'owner' : r.publicRead ? 'visitor' : 'locked')
       })
       .catch(() => {
         if (!cancelled) setAuth('locked')
@@ -39,14 +44,25 @@ export default function App() {
   const onUnlocked = useCallback(() => {
     // Anything cached from a previous session belongs to a stale login.
     queryClient.clear()
-    setAuth('unlocked')
+    setAuth('owner')
   }, [queryClient])
 
+  /**
+   * Signing out.
+   *
+   * On a published deployment this returns you to the visitor view rather than the
+   * passcode screen — the diary is public, so there is nothing to hide behind a
+   * gate, and dropping to a locked screen would be a worse experience than the one
+   * a stranger gets. The cached copy is still cleared either way.
+   */
   const onLocked = useCallback(() => {
     queryClient.clear()
-    // The offline cache holds the diary's contents — it must not survive a lock.
     clearCachedDiary()
-    setAuth('locked')
+    setAuth((prev) => (prev === 'visitor' ? 'visitor' : 'locked'))
+    void api
+      .session()
+      .then((r) => setAuth(r.authenticated ? 'owner' : r.publicRead ? 'visitor' : 'locked'))
+      .catch(() => setAuth('locked'))
   }, [queryClient])
 
   if (auth === 'checking') {
@@ -70,13 +86,26 @@ export default function App() {
   }
 
   const themeProps = { theme, themeChoice, onCycleTheme: cycleTheme }
+  const accessProps = { access: auth as Access, onSignedIn: onUnlocked }
 
   return (
     <Routes>
-      <Route path="/" element={<GlobeRoute onLocked={onLocked} {...themeProps} />} />
-      <Route path="/passport" element={<PassportRoute onLocked={onLocked} {...themeProps} />} />
-      <Route path="/year/:year" element={<YearReviewRoute onLocked={onLocked} />} />
-      <Route path="*" element={<GlobeRoute onLocked={onLocked} {...themeProps} />} />
+      <Route
+        path="/"
+        element={<GlobeRoute onLocked={onLocked} {...themeProps} {...accessProps} />}
+      />
+      <Route
+        path="/passport"
+        element={<PassportRoute onLocked={onLocked} {...themeProps} {...accessProps} />}
+      />
+      <Route
+        path="/year/:year"
+        element={<YearReviewRoute onLocked={onLocked} theme={theme} />}
+      />
+      <Route
+        path="*"
+        element={<GlobeRoute onLocked={onLocked} {...themeProps} {...accessProps} />}
+      />
     </Routes>
   )
 }

@@ -1,7 +1,7 @@
 import type { Config } from '@netlify/functions'
 import { asc } from 'drizzle-orm'
 import type { AtlasPayload } from '../../shared/types.ts'
-import { requireAuth } from '../lib/auth.ts'
+import { requireReadAccess } from '../lib/auth.ts'
 import { getDb, schema } from '../lib/db.ts'
 import { handler, json, methodNotAllowed } from '../lib/http.ts'
 
@@ -16,17 +16,19 @@ import { handler, json, methodNotAllowed } from '../lib/http.ts'
 export default handler(async (req: Request) => {
   if (req.method !== 'GET') return methodNotAllowed(['GET'])
 
-  // The diary is private: an unauthenticated read must reveal nothing at all.
-  const denied = await requireAuth(req)
+  // The only endpoint that opens up when the diary is published. Writes, the
+  // geocoder and the photo resolver all keep the stronger gate.
+  const denied = await requireReadAccess(req)
   if (denied) return denied
 
   const db = getDb()
 
-  const [places, visits, trips, wishes] = await Promise.all([
+  const [places, visits, trips, wishes, pins] = await Promise.all([
     db.select().from(schema.places),
     db.select().from(schema.visits).orderBy(asc(schema.visits.visitedOn)),
     db.select().from(schema.trips).orderBy(asc(schema.trips.startDate)),
     db.select().from(schema.wishlist),
+    db.select().from(schema.pins),
   ])
 
   const payload: AtlasPayload = {
@@ -70,6 +72,17 @@ export default handler(async (req: Request) => {
       placeId: w.placeId,
       note: w.note,
       createdAt: w.createdAt,
+    })),
+    pins: pins.map((p) => ({
+      id: p.id,
+      label: p.label,
+      icon: p.icon,
+      lat: p.lat,
+      lng: p.lng,
+      cityName: p.cityName,
+      countryCode: p.countryCode,
+      countryName: p.countryName,
+      isHome: p.isHome,
     })),
     generatedAt: Date.now(),
   }

@@ -53,6 +53,25 @@ export interface AtlasTrip {
   color: string | null
 }
 
+/** The marks a named pin can wear on the map. */
+export type PinIcon = 'home' | 'work' | 'star' | 'heart' | 'pin'
+
+/**
+ * One of your own named places — home, the office — as opposed to somewhere you
+ * visited on a date. Exactly one may have `isHome`.
+ */
+export interface AtlasPin {
+  id: string
+  label: string
+  icon: PinIcon
+  lat: number
+  lng: number
+  cityName: string | null
+  countryCode: string | null
+  countryName: string | null
+  isHome: boolean
+}
+
 /** Somewhere you want to go. Rendered on the globe in its own colour. */
 export interface AtlasWish {
   id: string
@@ -72,6 +91,7 @@ export interface AtlasPayload {
   visits: AtlasVisit[]
   trips: AtlasTrip[]
   wishes: AtlasWish[]
+  pins: AtlasPin[]
   generatedAt: number
 }
 
@@ -86,6 +106,13 @@ export interface GeocodeResult {
   cityName: string | null
   osmId: string | null
   kind: PlaceKind
+  /**
+   * OpenStreetMap's own classification, e.g. `historic` / `monument`. Carried
+   * through so tags can be derived from it without a second lookup — see
+   * src/lib/osmTags.ts.
+   */
+  osmKey: string | null
+  osmValue: string | null
 }
 
 export interface PhotoResult {
@@ -113,6 +140,8 @@ export interface BulkImportEntry {
   notes?: string | null
   rating?: number | null
   tags?: string[]
+  /** Set on the review screen, so a whole sheet can be filed as one journey. */
+  tripId?: string | null
   cityName?: string | null
   countryName?: string | null
   countryCode?: string | null

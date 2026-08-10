@@ -1,4 +1,5 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
+import maplibregl from 'maplibre-gl'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import type { AtlasIndex, VisitWithPlace } from '@/lib/atlas'
 import { formatVisitDate, homeCity } from '@/lib/atlas'
@@ -6,6 +7,10 @@ import { useAtlas } from '@/hooks/useAtlas'
 import { bowedArc, flagEmoji, formatKm, haversineKm, splitAntimeridian } from '@/lib/geo'
 import { continentOf } from '@/lib/continents'
 import { UnauthorizedError } from '@/lib/api'
+import { LAYERS, SOURCES, arcLayers, spotLayers } from '@/lib/layers'
+import type { MapTheme } from '@/lib/layers'
+import { STYLE_URLS } from '@/components/MapGlobe'
+import { renderPixelRatio } from '@/lib/viewport'
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -39,7 +44,13 @@ const MONTHS = [
  * already existed — no new columns, no new requests — so a year that happened
  * before this view was written reads exactly as well as the current one.
  */
-export default function YearReviewRoute({ onLocked }: { onLocked: () => void }) {
+export default function YearReviewRoute({
+  onLocked,
+  theme,
+}: {
+  onLocked: () => void
+  theme: MapTheme
+}) {
   const { year: yearParam } = useParams<{ year: string }>()
   const { index, isLoading, error } = useAtlas()
   const navigate = useNavigate()
@@ -105,25 +116,27 @@ export default function YearReviewRoute({ onLocked }: { onLocked: () => void }) 
           <IconChevronLeft size={24} />
         </Link>
         <h1 className="text-lg font-semibold">{year} in review</h1>
-        <div className="ml-auto flex gap-1">
+        {/* The year is part of the control, not just its tooltip: a bare chevron
+            in a corner gives no clue which way it travels through your life. */}
+        <div className="ml-auto flex items-center gap-1">
           {neighbours.prev && (
             <Link
               to={`/year/${neighbours.prev}`}
               aria-label={`${neighbours.prev} in review`}
-              title={String(neighbours.prev)}
-              className="grid h-11 w-11 place-items-center rounded-full text-ink-dim active:bg-raise"
+              className="flex h-11 items-center gap-0.5 rounded-full pl-1.5 pr-2.5 text-sm font-semibold text-ink-dim active:bg-raise"
             >
-              <IconChevronLeft size={22} />
+              <IconChevronLeft size={20} />
+              {neighbours.prev}
             </Link>
           )}
           {neighbours.next && (
             <Link
               to={`/year/${neighbours.next}`}
               aria-label={`${neighbours.next} in review`}
-              title={String(neighbours.next)}
-              className="grid h-11 w-11 place-items-center rounded-full text-ink-dim active:bg-raise"
+              className="flex h-11 items-center gap-0.5 rounded-full pl-2.5 pr-1.5 text-sm font-semibold text-ink-dim active:bg-raise"
             >
-              <IconChevronRight size={22} />
+              {neighbours.next}
+              <IconChevronRight size={20} />
             </Link>
           )}
         </div>
@@ -131,7 +144,7 @@ export default function YearReviewRoute({ onLocked }: { onLocked: () => void }) 
 
       <div className="mx-auto max-w-2xl space-y-6 px-4">
         {/* --- the shape of the year --- */}
-        <YearMap visits={review.visits} />
+        <YearMap visits={review.visits} theme={theme} />
 
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Tile value={String(review.visits.length)} label={review.visits.length === 1 ? 'entry' : 'entries'} />
@@ -280,139 +293,161 @@ export default function YearReviewRoute({ onLocked }: { onLocked: () => void }) 
 }
 
 /**
- * The year's journeys as inline SVG.
+ * The year's journeys, on a real map.
  *
- * Deliberately not a second MapLibre instance. A whole WebGL context and a tile
- * budget for a decorative panel is an unreasonable price on a phone, and this
- * needs to survive being screenshotted and printed — which a canvas does badly.
+ * This was an inline SVG with a graticule and no basemap, which was accurate and
+ * unreadable: a line between two points means very little without the coastline
+ * that makes them places.
  *
- * There is no basemap because there is no country geometry in the bundle to draw
- * one from. Instead the frame is cropped to the year's own bounding box and given
- * a graticule, so the arcs have a sense of scale and position without pretending
- * to be a map. It reads as a diagram of a year's travel, which is what it is.
+ * So the map draws it. A second MapLibre instance is a real cost — another WebGL
+ * context — but this is a page you navigate to deliberately rather than the shell
+ * that must boot instantly, and letting the map project the arcs is the only way
+ * they are guaranteed to sit exactly where the basemap says they should. Drawing
+ * them myself in SVG would mean re-implementing Web Mercator and being subtly
+ * wrong about latitude.
+ *
+ * Every interaction is off: no scroll, no drag, no pinch, no keyboard. It is a
+ * picture of a year, not an instrument — which is what was asked for, and it also
+ * means it can never end up showing a different place than its caption claims.
  */
-function YearMap({ visits }: { visits: VisitWithPlace[] }) {
-  const W = 640
-  const H = 300
+function YearMap({ visits, theme }: { visits: VisitWithPlace[]; theme: MapTheme }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<maplibregl.Map | null>(null)
 
-  const geometry = useMemo(() => {
-    const points = visits.map((v) => ({ lng: v.place.lng, lat: v.place.lat }))
-    if (!points.length) return null
+  const geo = useMemo(() => yearGeo(visits), [visits])
 
-    // Every arc first, so the frame can include the curves and not just the ends —
-    // a bowed arc reaches well outside the box drawn round its endpoints.
-    const paths: [number, number][][] = []
-    for (let i = 1; i < visits.length; i++) {
-      const a = visits[i - 1]!.place
-      const b = visits[i]!.place
-      if (a.id === b.id) continue
-      if (haversineKm({ lng: a.lng, lat: a.lat }, { lng: b.lng, lat: b.lat }) < 1) continue
-      for (const line of splitAntimeridian(
-        bowedArc({ lng: a.lng, lat: a.lat }, { lng: b.lng, lat: b.lat }, 48),
-      )) {
-        paths.push(line)
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current || !geo) return
+
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style: STYLE_URLS[theme],
+      bounds: geo.bounds,
+      // Asymmetric on purpose: every marker carries a name and a date *below* it,
+      // so the bottom needs more room than the top or the last stop's date is
+      // sliced off by the frame.
+      fitBoundsOptions: { padding: { top: 44, right: 44, bottom: 64, left: 44 }, animate: false },
+      // Mercator, not globe: this is a flat panel in a document, and a sphere in a
+      // 640x300 box shows less of the journey than the projection it was drawn for.
+      attributionControl: { compact: true },
+      interactive: false,
+      pixelRatio: renderPixelRatio(),
+    })
+    mapRef.current = map
+
+    const dress = () => {
+      if (map.getSource(SOURCES.arcs)) return
+      map.addSource(SOURCES.arcs, { type: 'geojson', data: geo.arcs })
+      map.addSource(SOURCES.spots, { type: 'geojson', data: geo.spots })
+      for (const spec of [...arcLayers(theme), ...spotLayers(theme)]) {
+        if (!map.getLayer(spec.id)) map.addLayer(spec as maplibregl.LayerSpecification)
+      }
+      // The spot tier normally fades in only past zoom 10; here every pin must be
+      // visible at whatever zoom the bounds happened to produce.
+      for (const id of [LAYERS.spotDot, LAYERS.spotGlow, LAYERS.spotLabel]) {
+        if (!map.getLayer(id)) continue
+        map.setPaintProperty(id, id === LAYERS.spotLabel ? 'text-opacity' : 'circle-opacity', 1)
+        if (id === LAYERS.spotDot) map.setPaintProperty(id, 'circle-stroke-opacity', 1)
       }
     }
 
-    const all = [...points.map((p): [number, number] => [p.lng, p.lat]), ...paths.flat()]
-    let minLng = Infinity
-    let maxLng = -Infinity
-    let minLat = Infinity
-    let maxLat = -Infinity
-    for (const [lng, lat] of all) {
-      minLng = Math.min(minLng, lng)
-      maxLng = Math.max(maxLng, lng)
-      minLat = Math.min(minLat, lat)
-      maxLat = Math.max(maxLat, lat)
+    map.on('load', dress)
+    // Same safety net as the globe: `load` does not always arrive.
+    map.on('styledata', () => {
+      if (!map.getLayer(LAYERS.arcsLine)) dress()
+    })
+
+    return () => {
+      map.remove()
+      mapRef.current = null
     }
+    // Rebuilt from scratch when the year or theme changes — it is a static picture,
+    // so there is nothing to preserve across one.
+  }, [geo, theme])
 
-    // A year spent in one city collapses to a point; pad it out to something
-    // with area so the projection does not divide by zero.
-    const padLng = Math.max((maxLng - minLng) * 0.18, 3)
-    const padLat = Math.max((maxLat - minLat) * 0.18, 3)
-    minLng -= padLng
-    maxLng += padLng
-    minLat -= padLat
-    maxLat += padLat
-
-    // Equirectangular, with one scale for both axes so shapes are not stretched.
-    const scale = Math.min(W / (maxLng - minLng), H / (maxLat - minLat))
-    const offsetX = (W - (maxLng - minLng) * scale) / 2
-    const offsetY = (H - (maxLat - minLat) * scale) / 2
-    const project = ([lng, lat]: [number, number]): [number, number] => [
-      offsetX + (lng - minLng) * scale,
-      offsetY + (maxLat - lat) * scale,
-    ]
-
-    // Graticule every 10° where the frame is small, every 30° where it is large.
-    const step = maxLng - minLng > 90 ? 30 : 10
-    const lines: { x1: number; y1: number; x2: number; y2: number }[] = []
-    for (let lng = Math.ceil(minLng / step) * step; lng <= maxLng; lng += step) {
-      const [x] = project([lng, maxLat])
-      lines.push({ x1: x, y1: 0, x2: x, y2: H })
-    }
-    for (let lat = Math.ceil(minLat / step) * step; lat <= maxLat; lat += step) {
-      const [, y] = project([minLng, lat])
-      lines.push({ x1: 0, y1: y, x2: W, y2: y })
-    }
-
-    return {
-      lines,
-      arcs: paths.map((line) => line.map(project).map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')),
-      dots: visits.map((v) => {
-        const [x, y] = project([v.place.lng, v.place.lat])
-        return { x, y, name: v.place.name, id: v.id }
-      }),
-    }
-  }, [visits])
-
-  if (!geometry) return null
+  if (!geo) return null
 
   return (
     <figure className="overflow-hidden rounded-2xl bg-slate-veil/50">
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        className="block h-auto w-full"
+      <div
+        ref={containerRef}
+        className="h-64 w-full sm:h-80"
         role="img"
-        aria-label={`The year's journeys between ${geometry.dots.length} places`}
-      >
-        <g stroke="currentColor" strokeWidth="0.5" className="text-ink-faint/25">
-          {geometry.lines.map((l, i) => (
-            <line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} />
-          ))}
-        </g>
-
-        {/* The casing under the line does the same job as on the globe: it keeps
-            the route legible wherever it crosses. */}
-        <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-          {geometry.arcs.map((points, i) => (
-            <polyline key={`c${i}`} points={points} stroke="var(--color-deep)" strokeWidth="4" />
-          ))}
-          {geometry.arcs.map((points, i) => (
-            <polyline key={`a${i}`} points={points} stroke="var(--color-accent)" strokeWidth="2" />
-          ))}
-        </g>
-
-        <g>
-          {geometry.dots.map((d) => (
-            <circle
-              key={d.id}
-              cx={d.x}
-              cy={d.y}
-              r="4.5"
-              fill="var(--color-gold)"
-              stroke="var(--color-deep)"
-              strokeWidth="1.5"
-            />
-          ))}
-        </g>
-      </svg>
+        aria-label={`The year's journeys between ${visits.length} places`}
+      />
       <figcaption className="flex items-center gap-1.5 px-4 py-2 text-[11px] text-ink-faint">
         <IconPin size={13} />
-        {geometry.dots.length} stops, in the order you made them
+        {visits.length} stops, in the order you made them
       </figcaption>
     </figure>
   )
+}
+
+/**
+ * The arcs and pins for one year, plus the box that contains them.
+ *
+ * The bounds include the *curves*, not just the endpoints: a bowed arc reaches well
+ * outside the box drawn round the two places it joins, and fitting to the endpoints
+ * alone clips the middle of every long flight.
+ */
+function yearGeo(visits: VisitWithPlace[]) {
+  if (!visits.length) return null
+
+  const arcs: GeoJSON.Feature[] = []
+  const all: [number, number][] = []
+
+  for (const v of visits) all.push([v.place.lng, v.place.lat])
+
+  for (let i = 1; i < visits.length; i++) {
+    const a = visits[i - 1]!.place
+    const b = visits[i]!.place
+    if (a.id === b.id) continue
+    if (haversineKm({ lng: a.lng, lat: a.lat }, { lng: b.lng, lat: b.lat }) < 0.02) continue
+    for (const line of splitAntimeridian(
+      bowedArc({ lng: a.lng, lat: a.lat }, { lng: b.lng, lat: b.lat }, 64),
+    )) {
+      arcs.push({
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: line },
+        properties: {},
+      })
+      all.push(...line)
+    }
+  }
+
+  let minLng = Infinity
+  let maxLng = -Infinity
+  let minLat = Infinity
+  let maxLat = -Infinity
+  for (const [lng, lat] of all) {
+    minLng = Math.min(minLng, lng)
+    maxLng = Math.max(maxLng, lng)
+    minLat = Math.min(minLat, lat)
+    maxLat = Math.max(maxLat, lat)
+  }
+
+  // A year spent in one city collapses to a point; give it some ground around it.
+  if (maxLng - minLng < 0.05) {
+    minLng -= 0.05
+    maxLng += 0.05
+  }
+  if (maxLat - minLat < 0.05) {
+    minLat -= 0.05
+    maxLat += 0.05
+  }
+
+  return {
+    arcs: { type: 'FeatureCollection', features: arcs } as GeoJSON.FeatureCollection,
+    spots: {
+      type: 'FeatureCollection',
+      features: visits.map((v) => ({
+        type: 'Feature' as const,
+        geometry: { type: 'Point' as const, coordinates: [v.place.lng, v.place.lat] },
+        properties: { name: v.place.name, sublabel: formatVisitDate(v.visitedOn, v.precision) },
+      })),
+    } as GeoJSON.FeatureCollection,
+    bounds: [minLng, minLat, maxLng, maxLat] as [number, number, number, number],
+  }
 }
 
 function Tile({ value, label }: { value: string; label: string }) {

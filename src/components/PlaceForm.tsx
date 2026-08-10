@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AtlasPlace, AtlasTrip, AtlasVisit, DatePrecision, GeocodeResult, VisitInput } from '@shared/types'
 import { ApiError, api } from '@/lib/api'
 import { suggestTags } from '@/lib/tags'
+import { tagsFromOsm } from '@/lib/osmTags'
 import { IconPin, IconPlus, IconSearch, IconSpinner, IconStar } from '@/components/icons'
 
 export interface PlaceFormInitial {
@@ -38,6 +39,9 @@ interface Chosen {
   countryName: string | null
   cityName: string | null
   osmId: string | null
+  /** OSM's classification, used to propose tags. */
+  osmKey?: string | null
+  osmValue?: string | null
   existingId?: string
 }
 
@@ -125,6 +129,7 @@ export default function PlaceForm({
 
   // Guards the auto-photo lookup against re-running for the same place.
   const autoPhotoFor = useRef<string | null>(null)
+  const autoTagFor = useRef<string | null>(null)
 
   const todayIso = today()
   const thisYear = Number(todayIso.slice(0, 4))
@@ -183,6 +188,26 @@ export default function PlaceForm({
 
     return () => controller.abort()
   }, [initial.coordinate, chosen])
+
+  /**
+   * Proposes tags from what OpenStreetMap says the place is.
+   *
+   * `historic=monument` becomes "historic, monument"; `leisure=garden` becomes
+   * "garden". Only ever *added* to an empty box — a tag you typed is never
+   * replaced by a guess, and the chips are still there to edit.
+   */
+  useEffect(() => {
+    if (!chosen || editing || autoTagFor.current === chosen.label) return
+    autoTagFor.current = chosen.label
+
+    const proposed = tagsFromOsm({
+      osmKey: chosen.osmKey ?? null,
+      osmValue: chosen.osmValue ?? null,
+    })
+    if (!proposed.length) return
+    setTagText((prev) => (prev.trim() ? prev : proposed.join(', ')))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chosen, editing])
 
   /**
    * Fetches a photo the moment a place is chosen, unless you supplied a link.

@@ -18,6 +18,9 @@ import TagFilter from '@/components/TagFilter'
 import PlaceSearch from '@/components/PlaceSearch'
 import { filterIndex, buildGeo } from '@/lib/atlas'
 import Toast from '@/components/Toast'
+import LoginDialog from '@/components/LoginDialog'
+import { READ_ONLY_MESSAGE, canEdit } from '@/lib/access'
+import type { Access } from '@/lib/access'
 import { maybeShowOnThisDay } from '@/lib/notify'
 import type { ResolvedTheme, ThemeChoice } from '@/lib/theme'
 import {
@@ -25,6 +28,7 @@ import {
   IconLock,
   IconPassport,
   IconPlus,
+  IconKey,
   IconRoute,
   IconSearch,
   IconSpinner,
@@ -47,6 +51,8 @@ interface GlobeRouteProps {
   theme: ResolvedTheme
   themeChoice: ThemeChoice
   onCycleTheme: () => void
+  access: Access
+  onSignedIn: () => void
 }
 
 export default function GlobeRoute({
@@ -54,6 +60,8 @@ export default function GlobeRoute({
   theme,
   themeChoice,
   onCycleTheme,
+  access,
+  onSignedIn,
 }: GlobeRouteProps) {
   const { index, geo, isLoading, error } = useAtlas()
   const isDesktop = useIsDesktop()
@@ -77,6 +85,29 @@ export default function GlobeRoute({
    * appears to be gone at once, and taking it back is one tap.
    */
   const [pendingDelete, setPendingDelete] = useState<AtlasVisit | null>(null)
+  const [signingIn, setSigningIn] = useState(false)
+  /** Shown when a visitor touches something that would change the diary. */
+  const [blocked, setBlocked] = useState(false)
+
+  const editable = canEdit(access)
+
+  /**
+   * Wraps every action that writes.
+   *
+   * A visitor keeps the button and gets told why it did nothing, which is a far
+   * better answer than a control that silently ignores them. It also means there
+   * is exactly one place where "can this person write" is decided in this route.
+   */
+  const guard = useCallback(
+    (action: () => void) => () => {
+      if (!editable) {
+        setBlocked(true)
+        return
+      }
+      action()
+    },
+    [editable],
+  )
 
   // A lapsed session should land on the passcode screen, not an error toast.
   useEffect(() => {
@@ -338,33 +369,28 @@ export default function GlobeRoute({
         className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 p-3 pt-safe px-safe transition-[padding] duration-300"
         style={{ paddingRight: isDesktop && selected ? PANEL_WIDTH : undefined }}
       >
-        {/* The wordmark is the way home: it clears the selected place and the
-            ?place= in the URL, which is what you want after following a link
-            from the passport into one memory. */}
-        <button
-          type="button"
-          onClick={() => {
-            select(null)
-            setTimeCutoff(null)
-          }}
-          title="Back to the whole globe"
-          className="glass pointer-events-auto rounded-xl px-3 py-2 text-left active:scale-[0.98]"
-        >
-          <h1 className="text-sm leading-tight font-semibold">myWorldDiary</h1>
-          <p className="text-[11px] text-ink-faint">
-            {view.payload.places.length} places · {view.chronological.length} visits
-            {index.payload.wishes.length > 0 && ` · ${index.payload.wishes.length} wished`}
-            {tag && ` · #${tag}`}
-          </p>
-        </button>
+        {/* Search sits on the icon row, at the same size as its neighbours on a
+            phone and as a proper field once there is room for one. */}
+        <div className="pointer-events-auto flex gap-2">
+          <button
+            onClick={() => setSearching(true)}
+            aria-label="Search places"
+            title="Search places — ⌘K"
+            className={`${CHROME_BUTTON} text-ink-faint sm:w-auto sm:justify-start sm:gap-2.5 sm:px-3.5`}
+          >
+            <IconSearch size={24} />
+            <span className="hidden truncate text-sm sm:inline">Search</span>
+          </button>
+        </div>
 
         <div className="pointer-events-auto flex gap-2">
           <ThemeToggle choice={themeChoice} onCycle={onCycleTheme} className={CHROME_BUTTON} />
           <button
-            onClick={() => setImporting(true)}
+            onClick={guard(() => setImporting(true))}
             aria-label="Import a spreadsheet"
-            title="Import a spreadsheet"
-            className={`${CHROME_BUTTON} text-ink`}
+            title={editable ? 'Import a spreadsheet' : READ_ONLY_MESSAGE}
+            aria-disabled={!editable}
+            className={`${CHROME_BUTTON} ${editable ? 'text-ink' : 'text-ink-faint/40'}`}
           >
             <IconTable size={25} />
           </button>
@@ -376,37 +402,60 @@ export default function GlobeRoute({
           >
             <IconPassport size={26} />
           </Link>
-          <button
-            onClick={async () => {
-              await api.logout().catch(() => {})
-              onLocked()
-            }}
-            aria-label="Lock the diary"
-            title="Lock"
-            className={`${CHROME_BUTTON} text-ink-faint`}
-          >
-            <IconLock size={26} />
-          </button>
+          {editable ? (
+            <button
+              onClick={async () => {
+                await api.logout().catch(() => {})
+                onLocked()
+              }}
+              aria-label="Lock the diary"
+              title="Lock"
+              className={`${CHROME_BUTTON} text-ink-faint`}
+            >
+              <IconLock size={26} />
+            </button>
+          ) : (
+            /* For a visitor the same corner is the way *in*. */
+            <button
+              onClick={() => setSigningIn(true)}
+              aria-label="Sign in to edit"
+              title="Sign in to edit"
+              className={`${CHROME_BUTTON} text-emerald`}
+            >
+              <IconKey size={26} />
+            </button>
+          )}
         </div>
       </header>
 
-      {/* --- search ---
-          A second row rather than squeezed into the header: a search field needs
-          width, and four 48px buttons plus the wordmark already fill a phone's
-          first row. It stays out of the way while the detail sheet is open. */}
+      {/* --- the wordmark ---
+          Centred on its own row under the controls. It was previously crammed
+          into the top-left corner competing with four buttons for width; the
+          middle of the screen is where a title belongs and where there is room
+          for the counts to sit under it. Tapping it clears the selection, the
+          tag filter and the timeline — the way back to the whole globe. */}
       <div
-        className={`pointer-events-none absolute inset-x-0 top-16 z-20 flex px-3 pt-safe px-safe transition-opacity duration-200 ${
+        className={`pointer-events-none absolute inset-x-0 top-16 z-20 flex justify-center px-3 px-safe transition-opacity duration-200 ${
           selected && !isDesktop ? 'opacity-0' : 'opacity-100'
         }`}
         style={{ paddingRight: isDesktop && selected ? PANEL_WIDTH : undefined }}
       >
         <button
-          onClick={() => setSearching(true)}
-          aria-label="Search places"
-          className="glass pointer-events-auto flex h-11 w-full max-w-sm items-center gap-2.5 rounded-xl px-3.5 text-left text-ink-faint active:scale-[0.99]"
+          type="button"
+          onClick={() => {
+            select(null)
+            setTag(null)
+            setTimeCutoff(null)
+          }}
+          title="Back to the whole globe"
+          className="glass pointer-events-auto rounded-xl px-4 py-2 text-center active:scale-[0.98]"
         >
-          <IconSearch size={20} />
-          <span className="truncate text-sm">Search your places, or somewhere new</span>
+          <h1 className="text-sm leading-tight font-semibold">myWorldDiary</h1>
+          <p className="text-[11px] text-ink-faint">
+            {view.payload.places.length} places · {view.chronological.length} visits
+            {index.payload.wishes.length > 0 && ` · ${index.payload.wishes.length} wished`}
+            {tag && ` · #${tag}`}
+          </p>
         </button>
       </div>
 
@@ -477,10 +526,13 @@ export default function GlobeRoute({
         )}
 
         <button
-          onClick={() => setForm({})}
+          onClick={guard(() => setForm({}))}
           aria-label="Add a place"
-          title="Add a place"
-          className="pointer-events-auto grid h-16 w-16 shrink-0 place-items-center rounded-full bg-accent text-void shadow-lg shadow-accent/30 ring-2 ring-white/30 active:scale-95"
+          title={editable ? 'Add a place' : READ_ONLY_MESSAGE}
+          aria-disabled={!editable}
+          className={`pointer-events-auto grid h-16 w-16 shrink-0 place-items-center rounded-full text-void shadow-lg ring-2 ring-white/30 active:scale-95 ${
+            editable ? 'bg-accent shadow-accent/30' : 'bg-ink-faint/40 shadow-none'
+          }`}
         >
           <IconPlus size={32} />
         </button>
@@ -505,6 +557,8 @@ export default function GlobeRoute({
             onDeleteVisit={onDeleteVisit}
             onToggleWish={onToggleWish}
             onVisitWish={onVisitWish}
+            onAddEntry={onVisitWish}
+            editable={editable}
             onClose={closeSheet}
           />
         )}
@@ -557,7 +611,36 @@ export default function GlobeRoute({
         />
       )}
 
-      {importing && <BulkImport onClose={() => setImporting(false)} onImported={refresh} />}
+      {blocked && (
+        <Toast
+          message={READ_ONLY_MESSAGE}
+          actionLabel="Sign in"
+          onAction={() => {
+            setBlocked(false)
+            setSigningIn(true)
+          }}
+          duration={4000}
+          onExpire={() => setBlocked(false)}
+        />
+      )}
+
+      {signingIn && (
+        <LoginDialog
+          onUnlocked={() => {
+            setSigningIn(false)
+            onSignedIn()
+          }}
+          onClose={() => setSigningIn(false)}
+        />
+      )}
+
+      {importing && (
+        <BulkImport
+          trips={index.payload.trips}
+          onClose={() => setImporting(false)}
+          onImported={refresh}
+        />
+      )}
     </div>
   )
 }

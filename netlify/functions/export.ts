@@ -18,11 +18,12 @@ export default handler(async (req: Request) => {
   if (denied) return denied
 
   const db = getDb()
-  const [places, visits, trips, wishlist] = await Promise.all([
+  const [places, visits, trips, wishlist, pins] = await Promise.all([
     db.select().from(schema.places).orderBy(asc(schema.places.name)),
     db.select().from(schema.visits).orderBy(asc(schema.visits.visitedOn)),
     db.select().from(schema.trips).orderBy(asc(schema.trips.startDate)),
     db.select().from(schema.wishlist),
+    db.select().from(schema.pins),
   ])
 
   const stamp = new Date().toISOString().slice(0, 10)
@@ -65,10 +66,12 @@ export default handler(async (req: Request) => {
     )
   }
 
-  // version 2 adds `wishlist`. The importer treats it as optional, so a version 1
-  // backup taken before the wishlist existed still restores.
+  // Each version only *adds* an array, so every older backup still restores:
+  //   1 → places, visits, trips
+  //   2 → + wishlist
+  //   3 → + pins
   return json(
-    { version: 2, exportedAt: new Date().toISOString(), places, visits, trips, wishlist },
+    { version: 3, exportedAt: new Date().toISOString(), places, visits, trips, wishlist, pins },
     {
       headers: {
         'Content-Disposition': `attachment; filename="myworlddiary-${stamp}.json"`,

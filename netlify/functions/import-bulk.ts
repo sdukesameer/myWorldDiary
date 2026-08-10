@@ -27,6 +27,7 @@ interface BulkEntry {
   notes?: unknown
   rating?: unknown
   tags?: unknown
+  tripId?: unknown
   cityName?: unknown
   countryName?: unknown
   countryCode?: unknown
@@ -109,6 +110,7 @@ export default handler(async (req: Request) => {
         notes: entry.notes,
         rating: entry.rating,
         tags: Array.isArray(entry.tags) ? entry.tags : [],
+        tripId: entry.tripId,
       })
 
       const placeId = await upsertPlace(db, input.place)
@@ -117,6 +119,7 @@ export default handler(async (req: Request) => {
       await db.insert(schema.visits).values({
         id: visitId,
         placeId,
+        tripId: input.tripId ?? null,
         visitedOn: input.visitedOn,
         endedOn: input.endedOn ?? null,
         precision: input.precision,

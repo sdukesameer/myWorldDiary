@@ -138,6 +138,44 @@ export const wishlist = sqliteTable(
 )
 
 /**
+ * Places that are yours rather than visited: home, the office, a parent's house.
+ *
+ * A separate table from `places` on purpose. A place is somewhere you went on a
+ * date; these have no dates, are never part of a journey, and must never appear in
+ * the visit count or the arcs. They exist to be a fixed point — the origin every
+ * distance is measured from — and to be labelled with your own name for somewhere
+ * rather than the geocoder's.
+ *
+ * Exactly one row may be `is_home`, enforced in the endpoint rather than by a
+ * constraint: SQLite cannot express "at most one true" without a partial unique
+ * index, and the write path is the only way in.
+ */
+export const pins = sqliteTable(
+  'pins',
+  {
+    id: text('id').primaryKey(),
+    /** Your name for it — "Home", "Office", "Ma's place". */
+    label: text('label').notNull(),
+    /** One of a small set of drawable marks; see src/lib/pins.ts. */
+    icon: text('icon', {
+      enum: ['home', 'work', 'star', 'heart', 'pin'],
+    })
+      .notNull()
+      .default('pin'),
+    lat: real('lat').notNull(),
+    lng: real('lng').notNull(),
+    cityName: text('city_name'),
+    countryCode: text('country_code'),
+    countryName: text('country_name'),
+    /** The origin for "how far from home" and for per-trip distances. */
+    isHome: integer('is_home', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at').notNull().default(now),
+    updatedAt: integer('updated_at').notNull().default(now),
+  },
+  (t) => [index('pins_home_idx').on(t.isHome)],
+)
+
+/**
  * Persistent rate-limit counters.
  *
  * Serverless functions get a fresh process per cold start, so an in-memory
@@ -178,6 +216,8 @@ export const tripsRelations = relations(trips, ({ many }) => ({
   visits: many(visits),
 }))
 
+export type Pin = typeof pins.$inferSelect
+export type NewPin = typeof pins.$inferInsert
 export type Trip = typeof trips.$inferSelect
 export type Place = typeof places.$inferSelect
 export type Visit = typeof visits.$inferSelect

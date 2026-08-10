@@ -84,6 +84,19 @@ export async function isAuthenticated(req: Request): Promise<boolean> {
 }
 
 /**
+ * Gate for read-only endpoints.
+ *
+ * Passes when the reader is the owner, or when the deployment has been published
+ * with PUBLIC_READ. Kept separate from `requireAuth` so that opening up reads can
+ * never accidentally open up a write: a handler has to ask for the weaker gate by
+ * name, and every mutating one still asks for the stronger.
+ */
+export async function requireReadAccess(req: Request): Promise<Response | null> {
+  if (env.publicRead) return null
+  return (await isAuthenticated(req)) ? null : unauthorized()
+}
+
+/**
  * Gate for every endpoint except /api/login.
  *
  * Returns a 401 Response to return early, or null when the caller may proceed.

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import type { BulkImportEntry, GeocodeResult } from '@shared/types'
+import type { AtlasTrip, BulkImportEntry, GeocodeResult } from '@shared/types'
 import { ApiError, api } from '@/lib/api'
 import {
   CSV_TEMPLATE,
@@ -23,6 +23,8 @@ import {
 type Stage = 'pick' | 'resolving' | 'review' | 'importing' | 'done'
 
 interface BulkImportProps {
+  /** Existing trips, offered as a destination for everything being imported. */
+  trips?: AtlasTrip[]
   onClose: () => void
   onImported: () => void
 }
@@ -41,6 +43,8 @@ interface DraftRow {
   notes: string
   rating: number | null
   tags: string[]
+  /** Assigned in bulk on the review screen, not read from the sheet. */
+  tripId: string | null
 
   state: 'pending' | 'resolving' | 'resolved' | 'failed'
   lat: number | null
@@ -94,7 +98,7 @@ function rowProblem(row: DraftRow): string | null {
  * puts four hundred pins in the wrong country, and unpicking that afterwards is
  * far harder than approving a list once.
  */
-export default function BulkImport({ onClose, onImported }: BulkImportProps) {
+export default function BulkImport({ trips = [], onClose, onImported }: BulkImportProps) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [stage, setStage] = useState<Stage>('pick')
   const [rows, setRows] = useState<DraftRow[]>([])
@@ -105,6 +109,20 @@ export default function BulkImport({ onClose, onImported }: BulkImportProps) {
   const [copied, setCopied] = useState(false)
   const [report, setReport] = useState<{ created: number; failed: number } | null>(null)
 
+  /**
+   * Rows ticked for the bulk actions below.
+   *
+   * Separate from "will be imported": every ready row is imported regardless. This
+   * is about *which rows a tag or a trip is applied to*, so that a sheet covering
+   * two journeys can be filed as two journeys in one pass.
+   */
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [bulkTags, setBulkTags] = useState('')
+  const [bulkTrip, setBulkTrip] = useState('')
+  const [newTripTitle, setNewTripTitle] = useState('')
+  const [creatingTrip, setCreatingTrip] = useState(false)
+  const [localTrips, setLocalTrips] = useState<AtlasTrip[]>([])
+
   // Repeated place names are extremely common in a travel sheet ("Paris" a
   // dozen times). Caching by query turns those into one lookup, which under the
   // pacing above is the difference between a minute and ten.
@@ -112,6 +130,55 @@ export default function BulkImport({ onClose, onImported }: BulkImportProps) {
 
   const ready = useMemo(() => rows.filter(isReady), [rows])
   const needsWork = rows.length - ready.length
+  const allTrips = useMemo(() => [...localTrips, ...trips], [localTrips, trips])
+  /** Empty selection means "all of them" — the common case needs no ticking. */
+  const targetIds = useMemo(
+    () => (picked.size ? [...picked] : rows.map((r) => r.rowId)),
+    [picked, rows],
+  )
+
+  function applyTags() {
+    const tags = bulkTags
+      .split(/[,;|]/)
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean)
+    if (!tags.length) return
+    const target = new Set(targetIds)
+    setRows((prev) =>
+      prev.map((r) =>
+        target.has(r.rowId) ? { ...r, tags: [...new Set([...r.tags, ...tags])] } : r,
+      ),
+    )
+    setBulkTags('')
+  }
+
+  function applyTrip(tripId: string) {
+    const target = new Set(targetIds)
+    setRows((prev) => prev.map((r) => (target.has(r.rowId) ? { ...r, tripId } : r)))
+  }
+
+  async function createTripForImport() {
+    const title = newTripTitle.trim()
+    if (!title || creatingTrip) return
+    setCreatingTrip(true)
+    try {
+      // Seeded from the sheet's own span, which is what the trip actually was.
+      const dated = rows.filter((r) => r.date).map((r) => r.date!.visitedOn).sort()
+      const { trip } = await api.createTrip({
+        title,
+        startDate: dated[0] ?? null,
+        endDate: dated[dated.length - 1] ?? null,
+      })
+      setLocalTrips((prev) => [trip, ...prev])
+      setBulkTrip(trip.id)
+      applyTrip(trip.id)
+      setNewTripTitle('')
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not create that trip.')
+    } finally {
+      setCreatingTrip(false)
+    }
+  }
 
   function patch(rowId: string, changes: Partial<DraftRow>) {
     setRows((prev) => prev.map((r) => (r.rowId === rowId ? { ...r, ...changes } : r)))
@@ -180,6 +247,7 @@ export default function BulkImport({ onClose, onImported }: BulkImportProps) {
           .split(/[,;|]/)
           .map((t) => t.trim().toLowerCase())
           .filter(Boolean),
+        tripId: null,
 
         // A sheet that already carries coordinates needs no lookup at all.
         state: hasCoords ? 'resolved' : 'pending',
@@ -365,6 +433,7 @@ export default function BulkImport({ onClose, onImported }: BulkImportProps) {
       notes: row.notes.trim() || null,
       rating: row.rating,
       tags: row.tags,
+      tripId: row.tripId,
       cityName: row.cityName,
       countryName: row.countryName,
       countryCode: row.countryCode,
@@ -589,11 +658,112 @@ export default function BulkImport({ onClose, onImported }: BulkImportProps) {
                 )}
               </div>
 
+              {/* --- tag and file the whole sheet ---
+                  A spreadsheet is almost never a list of unrelated places; it is a
+                  trip. Applying a tag or a trip to every row here is the difference
+                  between one action and four hundred. With nothing ticked it means
+                  all of them, which is the case that matters. */}
+              <div className="space-y-2 rounded-xl bg-void/50 p-3">
+                <div className="flex items-center justify-between text-[12px]">
+                  <span className="text-ink-faint">
+                    {picked.size
+                      ? `Applying to ${picked.size} ticked ${picked.size === 1 ? 'row' : 'rows'}`
+                      : `Applying to all ${rows.length} rows`}
+                  </span>
+                  <button
+                    onClick={() =>
+                      setPicked((prev) =>
+                        prev.size ? new Set() : new Set(rows.map((r) => r.rowId)),
+                      )
+                    }
+                    className="font-medium text-accent"
+                  >
+                    {picked.size ? 'Clear ticks' : 'Tick all'}
+                  </button>
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    value={bulkTags}
+                    onChange={(e) => setBulkTags(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        applyTags()
+                      }
+                    }}
+                    placeholder="Add tags to these rows, comma separated"
+                    aria-label="Tags to add"
+                    className="field field-sm min-w-0 flex-1"
+                  />
+                  <button
+                    onClick={applyTags}
+                    disabled={!bulkTags.trim()}
+                    className="shrink-0 rounded-lg bg-accent/15 px-3 text-sm text-accent disabled:opacity-40"
+                  >
+                    Add
+                  </button>
+                </div>
+
+                <select
+                  value={bulkTrip}
+                  onChange={(e) => {
+                    setBulkTrip(e.target.value)
+                    applyTrip(e.target.value)
+                  }}
+                  aria-label="File these rows under a trip"
+                  className="field field-sm"
+                >
+                  <option value="">Not part of a trip</option>
+                  {allTrips.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.title}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="flex gap-2">
+                  <input
+                    value={newTripTitle}
+                    onChange={(e) => setNewTripTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        createTripForImport()
+                      }
+                    }}
+                    placeholder="…or name a new trip for this sheet"
+                    aria-label="New trip name"
+                    className="field field-sm min-w-0 flex-1"
+                  />
+                  <button
+                    onClick={createTripForImport}
+                    disabled={!newTripTitle.trim() || creatingTrip}
+                    className="flex shrink-0 items-center gap-1 rounded-lg bg-accent/15 px-3 text-sm text-accent disabled:opacity-40"
+                  >
+                    {creatingTrip ? <IconSpinner size={15} /> : null}
+                    Create
+                  </button>
+                </div>
+              </div>
+
               <ul className="space-y-2">
                 {rows.map((row) => (
                   <ReviewRow
                     key={row.rowId}
                     row={row}
+                    tripTitle={
+                      row.tripId ? (allTrips.find((t) => t.id === row.tripId)?.title ?? null) : null
+                    }
+                    picked={picked.has(row.rowId)}
+                    onPick={() =>
+                      setPicked((prev) => {
+                        const next = new Set(prev)
+                        if (next.has(row.rowId)) next.delete(row.rowId)
+                        else next.add(row.rowId)
+                        return next
+                      })
+                    }
                     onChange={(changes) => patch(row.rowId, changes)}
                     onRetry={() => retryRow(row.rowId)}
                     onRemove={() =>
@@ -705,11 +875,17 @@ export default function BulkImport({ onClose, onImported }: BulkImportProps) {
  */
 function ReviewRow({
   row,
+  tripTitle,
+  picked,
+  onPick,
   onChange,
   onRetry,
   onRemove,
 }: {
   row: DraftRow
+  tripTitle: string | null
+  picked: boolean
+  onPick: () => void
   onChange: (changes: Partial<DraftRow>) => void
   onRetry: () => void
   onRemove: () => void
@@ -726,6 +902,16 @@ function ReviewRow({
   return (
     <li className={`rounded-xl border ${tone} p-3`}>
       <div className="flex items-start gap-2.5">
+        <label className="mt-1.5 grid h-8 w-6 shrink-0 cursor-pointer place-items-center">
+          <input
+            type="checkbox"
+            checked={picked}
+            onChange={onPick}
+            aria-label={`Tick row ${row.line} for bulk changes`}
+            className="h-[16px] w-[16px] accent-[var(--color-accent)]"
+          />
+        </label>
+
         <span className="mt-2 shrink-0" aria-hidden>
           {busy ? (
             <span className="text-ink-faint">
@@ -775,6 +961,22 @@ function ReviewRow({
               ? ` · ${row.lat.toFixed(3)}, ${row.lng.toFixed(3)}`
               : ''}
           </p>
+
+          {/* What the bulk actions above have done to this row. */}
+          {(row.tags.length > 0 || tripTitle) && (
+            <p className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              {tripTitle && (
+                <span className="rounded-full bg-accent/15 px-2 py-0.5 text-accent">
+                  {tripTitle}
+                </span>
+              )}
+              {row.tags.map((tag) => (
+                <span key={tag} className="rounded-full bg-raise-strong px-2 py-0.5 text-ink-dim">
+                  {tag}
+                </span>
+              ))}
+            </p>
+          )}
 
           {problem && !busy && (
             <p className="flex flex-wrap items-center gap-2 text-[12px] text-gold">

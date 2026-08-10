@@ -22,9 +22,10 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 7. [Importing from Google Takeout](#importing-from-google-takeout)
 8. [Backup and restore](#backup-and-restore)
 9. [Why these services](#why-these-services)
-10. [Security notes](#security-notes)
-11. [Troubleshooting](#troubleshooting)
-12. [Project layout](#project-layout)
+10. [Sharing it read-only](#sharing-it-read-only)
+11. [Security notes](#security-notes)
+12. [Troubleshooting](#troubleshooting)
+13. [Project layout](#project-layout)
 
 ---
 
@@ -37,6 +38,7 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 | 📍 **Add places** | Search by name, or long-press the map to drop a pin |
 | 🗓️ **Fuzzy dates** | Record an exact day, just a month, or only a year — for memories that have faded |
 | ✈️ **Journey lines** | Elliptical flight-path arcs joining your visits in order |
+| 🎨 **A colour per trip** | Anything within 20 days is one journey and gets its own colour; zoom in and each *day* separates |
 | ⏳ **Timeline** | Drag or press play to watch your travels appear year by year |
 | 🌗 **Light & dark** | One button cycles device / light / dark, and the basemap changes with it |
 | 🧳 **Trips** | Ten places on one journey group under a single trip, created from the add form |
@@ -45,15 +47,19 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 | 🗂️ **Spreadsheet import** | A CSV of names and dates; coordinates looked up and every row reviewed first |
 | 🔎 **Search** | One box for your own places *and* somewhere new — `⌘K` or `/`, Enter to open |
 | 🏷️ **Tag filter** | Show only `#beach` — the pins, the arcs and the timeline all narrow with it |
-| ☑️ **Bulk edit** | Tick entries in the passport and delete the lot in one go |
+| ☑️ **Bulk edit** | Tick entries in the passport to retag, redate, regroup or delete the lot in one go |
+| 🤖 **Automatic tags** | `historic`, `garden`, `railway` — read from what OpenStreetMap already knows. Free, no API key |
 | 🔔 **On this day** | An opt-in reminder when today is the anniversary of somewhere you went |
-| 📅 **Year in review** | One page per year: its arcs drawn as SVG, countries first visited, busiest month |
+| 📅 **Year in review** | One page per year: its arcs over a real map, countries first visited, busiest month |
+| 🏡 **Named pins** | Mark home, the office, a favourite — with your own label and icon, always shown |
+| 📏 **Distance from home** | Every trip measured from where you live, not from wherever you happened to be last |
 | ↩️ **Undoable deletes** | Deleting an entry hides it and offers Undo for five seconds instead of asking first |
 | 🛂 **Passport** | Countries, cities, kilometres travelled, % of the world, flags collected, "on this day" |
 | 📷 **Photos** | Found automatically from Wikimedia, or paste your own link. No image files are ever stored |
 | 📥 **Takeout import** | Backfill years of travel from your Google Photos location metadata |
 | 📱 **Mobile-first** | Built and tested for iPhone Safari; installs to the home screen and opens instantly |
 | 🔒 **Private** | The whole thing sits behind one passcode, reads included |
+| 👀 **Or shareable** | Set `PUBLIC_READ=true` and anyone can look but nobody can touch — see [Sharing](#sharing-it-read-only) |
 
 ---
 
@@ -166,6 +172,7 @@ Open <http://localhost:8888> and enter your `ADMIN_PASSCODE`.
 | `ADMIN_PASSCODE` | ✅ | The passcode that unlocks the app. No username |
 | `SESSION_SECRET` | ✅ | Signs the login cookie. `openssl rand -base64 48` |
 | `SESSION_TTL_DAYS` | — | How long a login lasts. Default `30` |
+| `PUBLIC_READ` | — | `true` lets anyone read the diary without the passcode. Default off — see [Sharing](#sharing-it-read-only) |
 
 **None of these may ever be renamed with a `VITE_` prefix.** Vite inlines every
 `VITE_*` variable into the browser bundle as a plain string, where anyone can read it
@@ -424,6 +431,43 @@ order and then cached on the place forever:
 
 ---
 
+## Sharing it read-only
+
+By default nobody sees anything without the passcode. If you would rather show the
+diary off, set one variable in Netlify:
+
+```ini
+PUBLIC_READ = true
+```
+
+Then redeploy. A visitor now lands straight on the globe — every place, date, note,
+photo and tag, the passport, the year pages, all of it. What they **cannot** do is
+change any of it:
+
+| | Visitor | You |
+|---|---|---|
+| Read the diary | ✅ | ✅ |
+| Search your own places | ✅ | ✅ |
+| Look up somewhere new (geocoder) | ❌ | ✅ |
+| Add, edit or delete anything | ❌ | ✅ |
+| Fetch photos, import, export, back up | ❌ | ✅ |
+
+The write buttons stay visible but greyed, and tapping one explains why rather than
+failing silently. This is enforced on the **server**, not by hiding buttons: only
+`GET /api/atlas` relaxes its gate, and every one of the other eleven endpoints still
+answers `401` without a valid session cookie.
+
+### Getting back in
+
+Tap the 🔑 in the top-right corner and enter your passcode. Three wrong tries locks
+that IP for 15 minutes, and each further three doubles the wait — 30 minutes, an
+hour, two — up to a day. The counter is in the database, so it survives restarts and
+cannot be shaken off by reloading.
+
+To go private again, delete the variable (or set it to `false`) and redeploy.
+
+---
+
 ## Security notes
 
 The diary is private, and the design takes that seriously.
@@ -511,17 +555,19 @@ renamed to `VITE_*`. Move it back behind the API.
 ```
 src/
   components/   MapGlobe, BottomSheet, PlacePanel, PlaceForm, TimelineScrubber,
-                PasscodeGate, ImportReview, BulkImport, PassportPages,
-                PlaceSearch, Settings, TagFilter, ThemeToggle, Toast, icons
+                PasscodeGate, LoginDialog, ImportReview, BulkImport,
+                PassportPages, PlaceSearch, Settings, TagFilter, ThemeToggle,
+                Toast, icons
   lib/          atlas (GeoJSON + tier aggregation)  geo (haversine, bowed arcs)
                 layers (MapLibre specs, per theme)  viewport (iOS gestures, DPR)
-                csv (parser + fuzzy dates)  continents  search  tags  trips
-                theme  notify  api  takeout  pwa
+                csv (parser + fuzzy dates)  grouping (20-day trips + palette)
+                osmTags (auto-tagging)  access (read-only mode)  continents
+                search  tags  trips  theme  notify  api  takeout  pwa
   routes/       Globe  Passport  YearReview
   hooks/        useAtlas  useIsDesktop  useTheme
 
 netlify/
-  functions/    atlas auth visits trips wishlist geocode photo export
+  functions/    atlas auth visits trips wishlist pins geocode photo export
                 import import-takeout import-bulk
   lib/          db auth http env places photos geocode rateLimit validate ids
                 (server-only — never imported from src/)

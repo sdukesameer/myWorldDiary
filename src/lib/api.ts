@@ -1,6 +1,7 @@
 import type {
   AtlasPayload,
   AtlasTrip,
+  AtlasPin,
   AtlasWish,
   BulkImportEntry,
   BulkImportResponse,
@@ -70,7 +71,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  session: () => request<{ authenticated: boolean }>('/api/session'),
+  session: () =>
+    request<{ authenticated: boolean; publicRead: boolean }>('/api/session'),
 
   login: (passcode: string) =>
     request<{ authenticated: boolean }>('/api/login', {
@@ -102,6 +104,25 @@ export const api = {
     request<{ deleted: number; deletedPlaces: number }>('/api/visits', {
       method: 'DELETE',
       body: JSON.stringify({ ids }),
+    }),
+
+  /**
+   * Changes when / which trip / which tags on many entries at once.
+   * `addTags` merges instead of replacing, so a backfill cannot clobber your own.
+   */
+  patchVisits: (
+    ids: string[],
+    set: {
+      visitedOn?: string
+      precision?: 'day' | 'month' | 'year'
+      tripId?: string | null
+      tags?: string[]
+      addTags?: string[]
+    },
+  ) =>
+    request<{ updated: number }>('/api/visits', {
+      method: 'PATCH',
+      body: JSON.stringify({ ids, set }),
     }),
 
   trips: () => request<{ trips: AtlasTrip[] }>('/api/trips'),
@@ -140,6 +161,18 @@ export const api = {
       `/api/geocode?lat=${lat}&lng=${lng}&limit=${limit}`,
       { signal },
     ),
+
+  createPin: (body: Omit<AtlasPin, 'id'>) =>
+    request<{ pin: AtlasPin }>('/api/pins', { method: 'POST', body: JSON.stringify(body) }),
+
+  updatePin: (id: string, body: Omit<AtlasPin, 'id'>) =>
+    request<{ pin: AtlasPin }>(`/api/pins/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  deletePin: (id: string) =>
+    request<{ deleted: string }>(`/api/pins/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   addWish: (place: VisitInput['place'], note?: string | null) =>
     request<{ wish: AtlasWish }>('/api/wishlist', {

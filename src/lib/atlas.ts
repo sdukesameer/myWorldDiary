@@ -1,5 +1,13 @@
-import type { AtlasPayload, AtlasPlace, AtlasTrip, AtlasVisit, AtlasWish } from '@shared/types'
+import type {
+  AtlasPayload,
+  AtlasPin,
+  AtlasPlace,
+  AtlasTrip,
+  AtlasVisit,
+  AtlasWish,
+} from '@shared/types'
 import { bowedArc, centroid, haversineKm, splitAntimeridian } from './geo'
+import { colourForDay, colourForGroup, groupVisits } from './grouping'
 import type { LngLat } from './geo'
 
 /**
@@ -37,6 +45,7 @@ export interface AtlasGeo {
   countries: GeoJSON.FeatureCollection
   arcs: GeoJSON.FeatureCollection
   wishes: GeoJSON.FeatureCollection
+  pins: GeoJSON.FeatureCollection
 }
 
 const DAY = 86_400
@@ -105,12 +114,47 @@ export function buildIndex(payload: AtlasPayload): AtlasIndex {
     (a, b) => a - b,
   )
 
+  /**
+   * Distance travelled, counted per journey rather than in one unbroken chain.
+   *
+   * Chaining every consecutive visit assumes you flew from the end of one trip
+   * straight to the start of the next. You did not — you went home in between,
+   * and the leg home is real distance the old sum threw away while inventing a
+   * Dubai-to-Jaipur flight that never happened.
+   *
+   * So each inferred journey is measured as home → first stop → … → last stop →
+   * home. Without a home to measure from there is nothing better than the chain,
+   * so that is the fallback.
+   */
+  const groups = groupVisits(payload.visits)
+  const home = pickHome(payload.pins, payload.places, visitsByPlace)
+
   let totalKm = 0
-  for (let i = 1; i < chronological.length; i++) {
-    const from = chronological[i - 1]!.place
-    const to = chronological[i]!.place
-    if (from.id === to.id) continue
-    totalKm += haversineKm({ lng: from.lng, lat: from.lat }, { lng: to.lng, lat: to.lat })
+  if (home && groups.length) {
+    for (const group of groups) {
+      const stops = group.visitIds
+        .map((id) => visitsById.get(id))
+        .filter((v): v is AtlasVisit => Boolean(v))
+        .sort((a, b) => a.visitedOn.localeCompare(b.visitedOn))
+        .map((v) => placesById.get(v.placeId))
+        .filter((p): p is AtlasPlace => Boolean(p))
+      if (!stops.length) continue
+
+      let previous = { lng: home.lng, lat: home.lat }
+      for (const stop of stops) {
+        const at = { lng: stop.lng, lat: stop.lat }
+        totalKm += haversineKm(previous, at)
+        previous = at
+      }
+      totalKm += haversineKm(previous, { lng: home.lng, lat: home.lat })
+    }
+  } else {
+    for (let i = 1; i < chronological.length; i++) {
+      const from = chronological[i - 1]!.place
+      const to = chronological[i]!.place
+      if (from.id === to.id) continue
+      totalKm += haversineKm({ lng: from.lng, lat: from.lat }, { lng: to.lng, lat: to.lat })
+    }
   }
 
   return {
@@ -248,14 +292,53 @@ export interface HomeCity {
 }
 
 export function homeCity(index: AtlasIndex): HomeCity | null {
+  return pickHome(index.payload.pins, index.payload.places, index.visitsByPlace)
+}
+
+/**
+ * The origin for every distance in the app.
+ *
+ * A pin you explicitly marked as home always wins. Inference is only a fallback
+ * for a diary that has not set one — it is a good guess, but "the city with the
+ * most entries" is not the same claim as "where I live", and if you have told us
+ * we should not be guessing.
+ */
+function pickHome(
+  pins: AtlasPin[],
+  places: AtlasPlace[],
+  visitsByPlace: Map<string, AtlasVisit[]>,
+): HomeCity | null {
+  const declared = pins.find((p) => p.isHome)
+  if (declared) {
+    return {
+      name: declared.label,
+      countryCode: declared.countryCode,
+      visits: 0,
+      lng: declared.lng,
+      lat: declared.lat,
+    }
+  }
+  return inferHome(places, visitsByPlace)
+}
+
+/**
+ * The same inference, in the form `buildIndex` can call.
+ *
+ * Split out because the total-distance calculation needs a home *while* the index
+ * is still being built, so it cannot take a finished `AtlasIndex`.
+ */
+function inferHome(
+  places: AtlasPlace[],
+  visitsByPlace: Map<string, AtlasVisit[]>,
+): HomeCity | null {
   const buckets = new Map<
     string,
     { name: string; countryCode: string | null; visits: number; points: LngLat[] }
   >()
 
-  for (const place of index.payload.places) {
+  for (const place of places) {
     if (!place.cityName) continue
-    const visits = index.visitsByPlace.get(place.id)?.length ?? 0
+    const visits = visitsByPlace.get(place.id)?.length ?? 0
     if (!visits) continue
 
     const key = `${place.countryCode ?? '??'}:${place.cityName}`
@@ -410,6 +493,20 @@ export function buildGeo(index: AtlasIndex): AtlasGeo {
     countries: { type: 'FeatureCollection', features: countries },
     arcs: buildArcs(index),
     wishes: { type: 'FeatureCollection', features: wishes },
+    // Your own named places. Not a tier and not filtered by the timeline: home is
+    // where home is, whatever year you are looking at.
+    pins: {
+      type: 'FeatureCollection',
+      features: index.payload.pins.map((pin) =>
+        feature(pin.lng, pin.lat, {
+          tier: 'pin',
+          id: pin.id,
+          name: pin.label,
+          icon: pin.icon,
+          isHome: pin.isHome,
+        }),
+      ),
+    },
   }
 }
 
@@ -419,9 +516,42 @@ export function buildGeo(index: AtlasIndex): AtlasGeo {
  * `at` carries the arrival timestamp so the timeline scrubber can reveal arcs
  * with a MapLibre filter expression rather than by rebuilding the source.
  */
+/**
+ * The shortest hop still worth a line, in kilometres.
+ *
+ * This used to be 1 km, on the theory that a walk across a city was visual noise.
+ * It is not — on a real diary that rule silently dropped thirteen legs, including
+ * Chandni Chowk to the Red Fort (899 m) and Hawa Mahal to Jantar Mantar (254 m),
+ * which are exactly the hops you want to see when you have zoomed into a city to
+ * look at a single day. At globe zoom they are sub-pixel and cost nothing.
+ *
+ * 20 m only skips two records of what is effectively the same doorway.
+ */
+const MIN_ARC_KM = 0.02
+
 export function buildArcs(index: AtlasIndex): GeoJSON.FeatureCollection {
   const features: GeoJSON.Feature[] = []
   const hops = index.chronological
+
+  // Which journey each visit belongs to, and which day within it — the two things
+  // the arc colours encode.
+  const groups = groupVisits(index.payload.visits)
+  const groupOfVisit = new Map<string, { colour: string; dayColour: string }>()
+  groups.forEach((group, groupIndex) => {
+    const colour = colourForGroup(groupIndex)
+    const days = [
+      ...new Set(
+        group.visitIds
+          .map((id) => index.visitsById.get(id)?.visitedOn)
+          .filter((d): d is string => Boolean(d)),
+      ),
+    ].sort()
+    for (const id of group.visitIds) {
+      const on = index.visitsById.get(id)?.visitedOn
+      const dayIndex = on ? days.indexOf(on) : 0
+      groupOfVisit.set(id, { colour, dayColour: colourForDay(Math.max(dayIndex, 0)) })
+    }
+  })
 
   for (let i = 1; i < hops.length; i++) {
     const from = hops[i - 1]!
@@ -431,9 +561,9 @@ export function buildArcs(index: AtlasIndex): GeoJSON.FeatureCollection {
     const a = { lng: from.place.lng, lat: from.place.lat }
     const b = { lng: to.place.lng, lat: to.place.lat }
     const km = haversineKm(a, b)
-    // Sub-kilometre hops within one city would just be visual noise.
-    if (km < 1) continue
+    if (km < MIN_ARC_KM) continue
 
+    const grouping = groupOfVisit.get(to.id)
     const trip = to.tripId ? index.tripsById.get(to.tripId) : undefined
     // Longer flights get more segments. The floor is 24 rather than a handful
     // because these arcs are curved — too few segments and the bow shows its
@@ -450,7 +580,12 @@ export function buildArcs(index: AtlasIndex): GeoJSON.FeatureCollection {
           toId: to.place.id,
           at: toUnix(to.visitedOn),
           km: Math.round(km),
-          color: trip?.color ?? '#0270c4',
+          // Three colours per arc, and the layer picks by zoom: a trip's own
+          // colour if it has one, the inferred journey's otherwise, and the
+          // day's colour once you are close enough for a single day to be the
+          // interesting distinction.
+          color: trip?.color ?? grouping?.colour ?? '#0270c4',
+          dayColor: grouping?.dayColour ?? trip?.color ?? '#0270c4',
           tripId: to.tripId,
         },
       })

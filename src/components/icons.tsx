@@ -173,6 +173,14 @@ export function IconX(props: IconProps) {
   )
 }
 
+export function IconMinus(props: IconProps) {
+  return (
+    <Svg {...props} strokeWidth={props.strokeWidth ?? 2.4}>
+      <path d="M5 12h14" />
+    </Svg>
+  )
+}
+
 export function IconPlus(props: IconProps) {
   return (
     <Svg {...props} strokeWidth={props.strokeWidth ?? 2.4}>
@@ -273,6 +281,46 @@ export function IconFlag(props: IconProps) {
     <Svg {...props}>
       <path d="M5.5 21V4" />
       <path d="M5.5 4.8h11l-1.8 4 1.8 4h-11z" />
+    </Svg>
+  )
+}
+
+/** Quick sign-in. */
+export function IconKey(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="8" cy="8" r="4.2" />
+      <path d="M11 11l8.5 8.5" />
+      <path d="M16.5 16.5l2-2M19 19l1.8-1.8" />
+    </Svg>
+  )
+}
+
+/** Home — the origin every distance is measured from. */
+export function IconHome(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M3.5 10.5 12 3.5l8.5 7" />
+      <path d="M5.5 9.6V20h13V9.6" />
+      <path d="M9.75 20v-5.5h4.5V20" />
+    </Svg>
+  )
+}
+
+/** A workplace, for a named pin. */
+export function IconWork(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="3" y="7.5" width="18" height="12.5" rx="2.5" />
+      <path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5" />
+    </Svg>
+  )
+}
+
+export function IconHeart(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 20s-7.5-4.7-7.5-9.6A4.4 4.4 0 0 1 12 7.6a4.4 4.4 0 0 1 7.5 2.8C19.5 15.3 12 20 12 20z" />
     </Svg>
   )
 }
