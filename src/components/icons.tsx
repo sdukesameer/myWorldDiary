@@ -149,6 +149,15 @@ export function IconChevronRight(props: IconProps) {
   )
 }
 
+/** Marks a control that opens a menu. */
+export function IconChevronDown(props: IconProps) {
+  return (
+    <Svg {...props} strokeWidth={props.strokeWidth ?? 2.2}>
+      <path d="M5 9l7 7 7-7" />
+    </Svg>
+  )
+}
+
 /** Rating star. `filled` draws the earned state. */
 export function IconStar({ filled, ...props }: IconProps & { filled?: boolean }) {
   const path =

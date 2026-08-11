@@ -59,6 +59,46 @@ export function continentOf(countryCode: string | null | undefined): Continent |
   return index.get(countryCode.toUpperCase()) ?? null
 }
 
+/**
+ * Every country code in a continent, sorted.
+ *
+ * This is what makes "9 of 51 countries in Africa" a fact rather than an estimate:
+ * the denominator is the same table the app already ships for the reverse lookup,
+ * so the two can never disagree.
+ */
+export function codesIn(continent: Continent): string[] {
+  return CODES[continent]
+    .split(' ')
+    .filter((code) => !code.includes('_'))
+    .sort()
+}
+
+/**
+ * A country's English name from its code.
+ *
+ * `Intl.DisplayNames` is in every browser this app supports and carries the whole
+ * ISO 3166 list, so there is no reason to ship a 250-entry name table to say
+ * "France". Falls back to the code itself if a runtime somehow lacks it — a list
+ * reading "AQ" is worse than one reading "Antarctica" but far better than a crash.
+ */
+let regionNames: Intl.DisplayNames | null | undefined
+
+export function countryName(code: string): string {
+  if (regionNames === undefined) {
+    try {
+      regionNames = new Intl.DisplayNames(['en'], { type: 'region' })
+    } catch {
+      regionNames = null
+    }
+  }
+  if (!regionNames) return code
+  try {
+    return regionNames.of(code.toUpperCase()) ?? code
+  } catch {
+    return code
+  }
+}
+
 /** Every continent, in the order a passport summary should list them. */
 export const CONTINENTS: Continent[] = [
   'Africa',

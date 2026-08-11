@@ -97,53 +97,60 @@ export function groupVisits(
 }
 
 /**
- * Ten hues for telling one journey from the next.
+ * Four hues for telling one journey from the next.
  *
- * Generated in OKLCH at alternating lightness and validated with the dataviz
- * palette checker against both basemaps: every colour sits inside the usable
- * lightness band for the light *and* dark maps, clears the chroma floor, and no
- * two adjacent entries collapse under any form of colour blindness — the worst
- * adjacent pair is ΔE 8.9 under protanopia. The alternating lightness is what
- * achieves that: a red/green pair is indistinguishable by hue to a deuteranope but
- * never by lightness.
+ * Four, and not more, is a measured limit rather than a taste. Markers on a map are
+ * the *all-pairs* case: any two dots can end up side by side, so every pair in the
+ * palette has to be tellable apart, not just neighbours in some fixed order. Run
+ * against that constraint with the dataviz palette checker — over both basemaps and
+ * under deuteranopia, protanopia and tritanopia — the ceiling is hard:
  *
- * Order matters and must not be sorted. Colours are assigned by a group's position
- * in time, so consecutive journeys are always far apart in the sequence.
+ *   4 colours -> worst pair ΔE 10.6 (target is >= 8)   <- this set
+ *   5 colours -> worst pair ΔE 6.3  (the 6-8 floor band, needs secondary encoding)
+ *   6 colours -> nothing passes, at any set of steps
+ *
+ * The previous ten-colour palette was validated only on *adjacent* pairs, which is
+ * the right test for a bar chart and the wrong one for a map. Under all-pairs it had
+ * a pair at ΔE 1.1 for a deuteranope — the light blue and the light violet were
+ * literally the same colour to a red-green colourblind reader — and a pair at 13.2
+ * for normal vision, which is why two of these journeys looked alike to anyone.
+ *
+ * Fewer, genuinely distinct colours beat ten near-identical ones. Where colour runs
+ * out, identity comes from the label every marker already carries.
+ *
+ * Order matters and must not be sorted: colours are assigned by a journey's position
+ * in time, so consecutive journeys never share one.
  */
 export const TRIP_COLOURS = [
-  '#a5364d',
-  '#2cac6b',
-  '#714ba8',
-  '#bc8900',
-  '#0070a3',
-  '#db687a',
-  '#007a3d',
-  '#a07bdd',
-  '#895800',
-  '#00a1d7',
+  // blue, aqua, ochre, deep red — one from each quadrant of the hue circle, and
+  // no two of them collapse together under any colour vision deficiency.
+  '#2a78d6',
+  '#1baf7a',
+  '#c98500',
+  '#c62f2f',
 ] as const
 
 /**
- * A colour per group.
+ * The colour for a journey, by its position in time.
  *
- * Past ten journeys the palette repeats rather than generating new hues: ten
- * validated colours that stay distinguishable beat an unbounded set that does not.
- * The repeat is offset by five so a journey never shares a colour with the one
- * immediately before or after it, which is the only adjacency anyone reads on a map.
+ * Position rather than a hash of the trip id, deliberately. Hashing would keep a
+ * trip's colour stable forever, which is the usual rule — but the thing this colour
+ * exists to do is separate a journey from the ones *next to* it, and only position
+ * guarantees that. With four colours a repeat is unavoidable; putting the repeats as
+ * far apart in time as possible is the best available outcome.
  */
 export function colourForGroup(indexInTime: number): string {
-  const cycle = Math.floor(indexInTime / TRIP_COLOURS.length)
-  const offset = (indexInTime + cycle * 5) % TRIP_COLOURS.length
-  return TRIP_COLOURS[offset]!
+  const n = TRIP_COLOURS.length
+  return TRIP_COLOURS[((indexInTime % n) + n) % n]!
 }
 
 /**
- * A colour per day within a journey, for when you have zoomed in far enough that
- * the whole map is one trip and "which day was this" becomes the useful question.
+ * The colour for one day inside a journey, used once you have zoomed in far enough
+ * that every marker on screen belongs to the same trip.
  *
- * Keyed on the day's position within its own group, so day one of every trip is
- * the same colour — that consistency is what makes it readable across trips.
+ * Offset by two so a day never wears its own journey's colour — at the zoom where
+ * both could be visible, that would read as "these two places are the same thing".
  */
 export function colourForDay(dayIndexInGroup: number): string {
-  return colourForGroup(dayIndexInGroup + 3)
+  return colourForGroup(dayIndexInGroup + 2)
 }

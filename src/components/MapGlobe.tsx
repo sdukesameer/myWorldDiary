@@ -9,6 +9,7 @@ import {
   cityLayers,
   countryLayers,
   pinLayers,
+  legEndLayers,
   spotLayers,
   wishLayers,
 } from '@/lib/layers'
@@ -123,10 +124,35 @@ export interface SelectedFeature {
   lat: number
 }
 
+/** One leg of a journey — the thing you get by tapping a line. */
+export interface SelectedLeg {
+  /** The arc feature's own id, `<visitId>-><visitId>`. */
+  id: string
+  fromId: string
+  toId: string
+  fromName: string
+  toName: string
+  fromLng: number
+  fromLat: number
+  toLng: number
+  toLat: number
+  km: number
+  /** Unix seconds of the arriving visit. */
+  at: number
+}
+
 interface MapGlobeProps {
   geo: AtlasGeo | null
   selected: SelectedFeature | null
   onSelect: (feature: SelectedFeature | null) => void
+  /**
+   * Bumped to send the camera back to the landing view. A counter rather than a
+   * boolean so pressing the wordmark twice works the second time too.
+   */
+  homeSignal: number
+  /** The journey line currently highlighted, if any. */
+  leg: SelectedLeg | null
+  onSelectLeg: (leg: SelectedLeg | null) => void
   onLongPress?: (lngLat: { lng: number; lat: number }) => void
   /** Unix seconds. Features later than this are hidden. null shows everything. */
   timeCutoff: number | null
@@ -139,13 +165,28 @@ interface MapGlobeProps {
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 
-/** Both passes of the journey lines, which are always filtered together. */
+/**
+ * The view the app opens on, and the one the wordmark returns you to.
+ *
+ * Defined once so "home" is literally the same camera as the first paint — a reset
+ * that lands somewhere subtly different from where you started is not a reset.
+ */
+const INITIAL_VIEW = { center: [78, 22] as [number, number], zoom: 1.6 }
+
+/** The two passes that draw every line, and share the timeline filter. */
 const ARC_LAYERS = [LAYERS.arcsCasing, LAYERS.arcsLine] as const
+
+/** Those two plus the highlight pass, which shows and hides with them but keeps
+ *  its own filter (the selected leg's id, not the timeline). */
+const ALL_ARC_LAYERS = [...ARC_LAYERS, LAYERS.arcsPicked] as const
 
 export default function MapGlobe({
   geo,
   selected,
   onSelect,
+  homeSignal,
+  leg,
+  onSelectLeg,
   onLongPress,
   timeCutoff,
   showArcs,
@@ -163,6 +204,10 @@ export default function MapGlobe({
   // whole map (and lose the user's camera position) on every toggle.
   const themeRef = useRef(theme)
   themeRef.current = theme
+  // The click handler is installed once, in an effect with no dependencies, so
+  // it must read this through a ref rather than closing over the prop.
+  const onSelectLegRef = useRef(onSelectLeg)
+  onSelectLegRef.current = onSelectLeg
   /** Re-applies projection, sky, retint and our layers after a style swap. */
   const dressStyleRef = useRef<(() => void) | null>(null)
   const timeCutoffRef = useRef(timeCutoff)
@@ -186,6 +231,9 @@ export default function MapGlobe({
     ensure(SOURCES.spots, data?.spots ?? EMPTY)
     ensure(SOURCES.wishes, data?.wishes ?? EMPTY)
     ensure(SOURCES.pins, data?.pins ?? EMPTY)
+    // Populated only while a journey line is selected. Created up front so the
+    // layers that read it can be added once, with everything else.
+    ensure(SOURCES.legEnds, EMPTY)
 
     // MapLibre resolves label collisions by layer order — the *earlier* layer
     // wins and the loser is simply not drawn. Appending our labels after the
@@ -202,6 +250,8 @@ export default function MapGlobe({
       ...spotLayers(mapTheme),
       ...wishLayers(mapTheme),
       ...pinLayers(mapTheme),
+      // Last, so the selected leg's rings sit above every marker.
+      ...legEndLayers(mapTheme),
     ]
 
     for (const spec of onTop) {
@@ -223,8 +273,8 @@ export default function MapGlobe({
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: STYLE_URLS[themeRef.current],
-      center: [78, 22],
-      zoom: 1.6,
+      center: INITIAL_VIEW.center,
+      zoom: INITIAL_VIEW.zoom,
       minZoom: 0.4,
       maxZoom: 18,
       // The 13 Pro Max reports DPR 3; rendering a sphere at 2.25x the fragment
@@ -328,13 +378,42 @@ export default function MapGlobe({
       const hit = hits[0]
       if (!hit) {
         onSelect(null)
+        onSelectLegRef.current(null)
         return
       }
       const props = hit.properties ?? {}
+
+      // A journey line. INTERACTIVE_LAYERS puts the arcs last, so this only
+      // happens when the tap missed every marker.
+      if (hit.layer.id === LAYERS.arcsCasing) {
+        onSelect(null)
+        onSelectLegRef.current({
+          id: String(props.id ?? ''),
+          fromId: String(props.fromId ?? ''),
+          toId: String(props.toId ?? ''),
+          fromName: String(props.fromName ?? 'there'),
+          toName: String(props.toName ?? 'there'),
+          fromLng: Number(props.fromLng),
+          fromLat: Number(props.fromLat),
+          toLng: Number(props.toLng),
+          toLat: Number(props.toLat),
+          km: Number(props.km ?? 0),
+          at: Number(props.at ?? 0),
+        })
+        return
+      }
+
       const coords = (hit.geometry as GeoJSON.Point).coordinates as [number, number]
+
+      // Tapping one of the highlighted ends opens that place, which is the whole
+      // reason the rings are tappable. The ring carries `placeId` rather than
+      // `id` because its own id is "from"/"to".
+      const isLegEnd = hit.layer.id === LAYERS.legEndRing
+      if (isLegEnd) onSelectLegRef.current(null)
+
       onSelect({
-        tier: props.tier,
-        id: props.id,
+        tier: isLegEnd ? 'spot' : props.tier,
+        id: isLegEnd ? String(props.placeId ?? '') : props.id,
         name: props.name,
         lng: coords[0],
         lat: coords[1],
@@ -480,6 +559,87 @@ export default function MapGlobe({
     applyArcVisibility(map, showArcs)
   }, [showArcs, geo])
 
+  // --- the highlighted leg --------------------------------------------------
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !readyRef.current) return
+
+    if (map.getLayer(LAYERS.arcsPicked)) {
+      // Both halves of an antimeridian-split arc share one id, so `==` lights
+      // the whole leg rather than the half you happened to tap.
+      map.setFilter(LAYERS.arcsPicked, ['==', ['get', 'id'], leg?.id ?? ''] as never)
+    }
+
+    const source = map.getSource(SOURCES.legEnds) as maplibregl.GeoJSONSource | undefined
+    if (!source) return
+    if (!leg) {
+      source.setData(EMPTY)
+      return
+    }
+
+    // The coordinates come from the arc's own geometry rather than from a place
+    // lookup: the arc is the thing that was tapped, and its first and last
+    // vertices are by construction the two ends of the leg.
+    const ends = endsOfLeg(leg)
+    source.setData({
+      type: 'FeatureCollection',
+      features: ends.map(({ role, placeId, name, coordinates }) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates },
+        properties: { role, placeId, name },
+      })),
+    })
+  }, [leg, geo])
+
+  // Flying to fit a tapped leg: both ends on screen at once, which is the view
+  // that makes the highlight worth having.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !readyRef.current || !leg) return
+    const ends = endsOfLeg(leg)
+    if (ends.length < 2) return
+
+    const [a, b] = [ends[0]!.coordinates, ends[1]!.coordinates]
+    map.fitBounds(
+      [
+        [Math.min(a[0], b[0]), Math.min(a[1], b[1])],
+        [Math.max(a[0], b[0]), Math.max(a[1], b[1])],
+      ],
+      {
+        // Generous padding: the ring and its two-line label need room, and the
+        // leg card sits over the bottom of the screen.
+        padding: { top: 96, bottom: Math.max(bottomInset, 160), left: 64, right: 64 },
+        maxZoom: 9,
+        speed: 0.9,
+        essential: true,
+      },
+    )
+    lastInteractionRef.current = performance.now()
+    // Deliberately not re-running when `bottomInset` changes: the card animating
+    // in must not re-trigger the camera move.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leg])
+
+  // --- back to the landing view ---------------------------------------------
+  useEffect(() => {
+    // Skips the first render: the map is already there, and animating to where you
+    // already are on load would look like a glitch.
+    if (homeSignal === 0) return
+    const map = mapRef.current
+    if (!map || !readyRef.current) return
+    map.flyTo({
+      center: INITIAL_VIEW.center,
+      zoom: INITIAL_VIEW.zoom,
+      bearing: 0,
+      pitch: 0,
+      speed: 1.1,
+      curve: 1.4,
+      essential: true,
+    })
+    // Not marking this as an interaction: coming home is exactly when the idle
+    // auto-rotate should be allowed to take over again.
+  }, [homeSignal])
+
   // --- fly to selection -----------------------------------------------------
   useEffect(() => {
     const map = mapRef.current
@@ -557,6 +717,45 @@ export default function MapGlobe({
  * able to re-apply it — setStyle discards every layer, and the filter set before
  * the swap goes with them.
  */
+interface LegEnd {
+  role: string
+  placeId: string
+  name: string
+  coordinates: [number, number]
+}
+
+/**
+ * Where a leg starts and where it ends.
+ *
+ * Straight off the leg, which carries both places' real coordinates. This used to
+ * read the arc's own vertices back out of the source, which was wrong in a way
+ * that only showed at some camera positions: a GeoJSON source is served as tiles,
+ * and `querySourceFeatures` returns each line clipped to the tile it is in — so
+ * the "first vertex" was whatever point the arc happened to cross into the visible
+ * tile at. The destination ring was usually right and the origin ring floated
+ * somewhere along the line.
+ */
+function endsOfLeg(leg: SelectedLeg): LegEnd[] {
+  const ends: LegEnd[] = []
+  if (Number.isFinite(leg.fromLng) && Number.isFinite(leg.fromLat)) {
+    ends.push({
+      role: 'from here',
+      placeId: leg.fromId,
+      name: leg.fromName,
+      coordinates: [leg.fromLng, leg.fromLat],
+    })
+  }
+  if (Number.isFinite(leg.toLng) && Number.isFinite(leg.toLat)) {
+    ends.push({
+      role: 'to here',
+      placeId: leg.toId,
+      name: leg.toName,
+      coordinates: [leg.toLng, leg.toLat],
+    })
+  }
+  return ends
+}
+
 function applyTimeFilter(map: maplibregl.Map, timeCutoff: number | null) {
   const dotFilter = timeCutoff === null ? null : ['<=', ['get', 'firstAt'], timeCutoff]
   const arcFilter = timeCutoff === null ? null : ['<=', ['get', 'at'], timeCutoff]
@@ -579,10 +778,10 @@ function applyTimeFilter(map: maplibregl.Map, timeCutoff: number | null) {
   }
 }
 
-/** Shows or hides all three passes of the journey lines together. */
+/** Shows or hides every pass of the journey lines together. */
 function applyArcVisibility(map: maplibregl.Map, showArcs: boolean) {
   const visibility = showArcs ? 'visible' : 'none'
-  for (const id of ARC_LAYERS) {
+  for (const id of ALL_ARC_LAYERS) {
     if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visibility)
   }
 }

@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { startRafLoop } from '@/lib/viewport'
-import { IconPause, IconPlay } from '@/components/icons'
+import { IconChevronDown, IconPause, IconPlay } from '@/components/icons'
 
 interface TimelineScrubberProps {
+  /** Every year in the diary, ascending. Used for the picker. */
+  allYears: number[]
+  /** The years present in the current view — the slider's own range. */
   years: number[]
   /** Unix seconds cutoff, or null for "show everything". */
   value: number | null
   onChange: (cutoff: number | null) => void
+  /** The single year being shown, or null for all time. */
+  year: number | null
+  onYearChange: (year: number | null) => void
 }
 
 const YEAR_MS = 365.25 * 24 * 60 * 60 * 1000
@@ -24,7 +30,14 @@ function endOfYear(year: number): number {
  * — the work happens on the GPU at render time, so scrubbing stays smooth on a
  * phone no matter how many places are in the diary.
  */
-export default function TimelineScrubber({ years, value, onChange }: TimelineScrubberProps) {
+export default function TimelineScrubber({
+  allYears,
+  years,
+  value,
+  onChange,
+  year,
+  onYearChange,
+}: TimelineScrubberProps) {
   const first = years[0] ?? new Date().getUTCFullYear()
   const last = years[years.length - 1] ?? first
   const [playing, setPlaying] = useState(false)
@@ -87,15 +100,49 @@ export default function TimelineScrubber({ years, value, onChange }: TimelineScr
 
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-2 text-xs">
-            <span className="font-medium text-ink">{label}</span>
+            {/* The label *is* the control.
+                Scrubbing answers "what had I seen by then" — it is cumulative, so
+                by 2026 the globe holds twenty years at once. Picking a year answers
+                the other question: what did I do *that* year, and nothing else. Both
+                are wanted, so the reading of the current state doubles as the way to
+                switch between them. A native select, because it is the one picker
+                that becomes a proper wheel on iOS for free. */}
+            <label className="relative flex min-w-0 items-center gap-1 font-medium text-ink">
+              <span className="truncate">{year ? String(year) : label}</span>
+              <span aria-hidden className="shrink-0 text-ink-faint">
+                <IconChevronDown size={13} />
+              </span>
+              <select
+                value={year ?? 'all'}
+                aria-label="Show all time, or one year"
+                onChange={(e) => {
+                  setPlaying(false)
+                  const next = e.target.value
+                  onChange(null)
+                  onYearChange(next === 'all' ? null : Number(next))
+                }}
+                className="absolute inset-0 cursor-pointer opacity-0"
+              >
+                <option value="all">All time</option>
+                {allYears.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </label>
+
             <button
               onClick={() => {
                 setPlaying(false)
                 onChange(null)
+                onYearChange(null)
               }}
-              className={`text-ink-faint transition-opacity ${value === null ? 'opacity-0' : 'opacity-100'}`}
-              aria-hidden={value === null}
-              tabIndex={value === null ? -1 : 0}
+              className={`shrink-0 text-ink-faint transition-opacity ${
+                value === null && year === null ? 'opacity-0' : 'opacity-100'
+              }`}
+              aria-hidden={value === null && year === null}
+              tabIndex={value === null && year === null ? -1 : 0}
             >
               Reset
             </button>
@@ -133,8 +180,8 @@ export default function TimelineScrubber({ years, value, onChange }: TimelineScr
           />
 
           <div className="flex justify-between text-[10px] text-ink-faint">
-            <span>{first}</span>
-            <span>{last}</span>
+            <span>{year ? 'Jan' : first}</span>
+            <span>{year ? 'Dec' : last}</span>
           </div>
         </div>
       </div>

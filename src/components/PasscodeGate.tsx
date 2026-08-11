@@ -90,7 +90,7 @@ export default function PasscodeGate({
         <div className="mb-6 grid place-items-center text-accent">
           <IconGlobe size={64} strokeWidth={1.4} />
         </div>
-        <h1 className="text-2xl font-semibold tracking-tight">myWorldDiary</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">My World Diary</h1>
         <p className="mt-1.5 text-sm text-ink-dim">Every place I have ever been.</p>
 
         <form onSubmit={submit} className="mt-8 space-y-3">

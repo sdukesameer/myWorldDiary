@@ -22,11 +22,14 @@ export const SOURCES = {
   arcs: 'mwd-arcs',
   wishes: 'mwd-wishes',
   pins: 'mwd-pins',
+  /** The two ends of a tapped journey line. Empty the rest of the time. */
+  legEnds: 'mwd-leg-ends',
 } as const
 
 export const LAYERS = {
   arcsCasing: 'mwd-arcs-casing',
   arcsLine: 'mwd-arcs-line',
+  arcsPicked: 'mwd-arcs-picked',
   countryGlow: 'mwd-country-glow',
   countryDot: 'mwd-country-dot',
   countryLabel: 'mwd-country-label',
@@ -41,15 +44,26 @@ export const LAYERS = {
   wishLabel: 'mwd-wish-label',
   pinMark: 'mwd-pin-mark',
   pinLabel: 'mwd-pin-label',
+  legEndRing: 'mwd-leg-end-ring',
+  legEndLabel: 'mwd-leg-end-label',
 } as const
 
-/** Every layer that should respond to a tap. Ordered most-specific first. */
+/**
+ * Every layer that should respond to a tap. Ordered most-specific first.
+ *
+ * The arc casing is last on purpose: it is a wide, soft target that covers a lot
+ * of the screen, so it must only win when the tap hit nothing more precise. It is
+ * the casing rather than the line because the casing is the wider of the two, and
+ * a 3px line is not a fair tap target on a phone.
+ */
 export const INTERACTIVE_LAYERS = [
+  LAYERS.legEndRing,
   LAYERS.pinMark,
   LAYERS.wishDot,
   LAYERS.spotDot,
   LAYERS.cityDot,
   LAYERS.countryDot,
+  LAYERS.arcsCasing,
 ] as const
 
 // Exactly one font per stack. MapLibre joins a multi-entry `text-font` array
@@ -87,6 +101,7 @@ const PALETTE: Record<
     labelHalo: string
     arcLine: string
     arcCasing: string
+    arcPicked: string
     wish: string
     wishGlow: string
     pin: string
@@ -104,6 +119,9 @@ const PALETTE: Record<
     // crosses, while reading unmistakably as light blue.
     arcLine: '#2fa8e8',
     arcCasing: '#ffffff',
+    // The selected pair. Warm against the cool blue of every other line, so it
+    // reads as "this one" rather than as a slightly different blue.
+    arcPicked: '#b45309',
     // Somewhere you want to go, not somewhere you have been — a different hue
     // entirely, so the two can never be confused at a glance.
     wish: '#a78bfa',
@@ -121,6 +139,7 @@ const PALETTE: Record<
     labelHalo: '#05070f',
     arcLine: '#7dd3fc',
     arcCasing: '#05070f',
+    arcPicked: '#fbbf24',
     wish: '#c4b5fd',
     wishGlow: '#a78bfa',
     pin: '#34d399',
@@ -170,34 +189,26 @@ function fadeBand(
   ] as unknown as number
 }
 
-/** Dot size grows with how often you went there, damped by sqrt so one
- *  heavily-visited city does not dwarf everything else. */
-function sizeByVisits(base: number, scale: number) {
-  return sizeByCount('visitCount', base, scale)
-}
-
 /**
- * The same, keyed on any count property.
+ * Marker sizes. One radius per tier, the same for every marker in it.
  *
- * A city's bubble is sized by `placeCount` rather than `visitCount`: what makes
- * Delhi worth a bigger dot than Ajmer is that you have been to fourteen distinct
- * places in it, not that you passed through it more times. `sqrt` damps it so the
- * biggest city is roughly three times the smallest rather than fourteen times —
- * a dot that scales linearly with the count stops being a dot.
+ * Scaling a dot by how much is inside it was tried and reverted. It reads as a
+ * heat map when what these are is a *place index*: the eye takes a bigger dot to
+ * mean "more important" and starts hunting for the big ones, when the thing you
+ * actually want to see is where everything is. The count is on the label under
+ * each dot, which is where a number belongs.
+ *
+ * Glow radii are roughly double the dot so the halo reads as a halo and not as a
+ * second ring.
  */
-function sizeByCount(property: string, base: number, scale: number) {
-  return [
-    'interpolate',
-    ['linear'],
-    ['sqrt', ['coalesce', ['get', property], 1]],
-    1,
-    base,
-    // The top of the ramp is 16 rather than 8 for place counts, because a busy
-    // city genuinely reaches double figures where visit counts rarely do.
-    property === 'placeCount' ? 16 : 8,
-    base + scale,
-  ] as unknown as number
-}
+const SIZE = {
+  countryGlow: 30,
+  countryDot: 13,
+  cityGlow: 26,
+  cityDot: 12,
+  spotGlow: 24,
+  spotDot: 11,
+} as const
 
 export function countryLayers(theme: MapTheme): [CircleLayerSpecification, CircleLayerSpecification, SymbolLayerSpecification] {
   const C = PALETTE[theme]
@@ -208,7 +219,7 @@ export function countryLayers(theme: MapTheme): [CircleLayerSpecification, Circl
       type: 'circle',
       source: SOURCES.countries,
       paint: {
-        'circle-radius': sizeByVisits(22, 20),
+        'circle-radius': SIZE.countryGlow,
         'circle-color': C.blueGlow,
         'circle-blur': 1,
         'circle-opacity': fadeOut(TIER.countryFadeOut, 0.4),
@@ -221,7 +232,7 @@ export function countryLayers(theme: MapTheme): [CircleLayerSpecification, Circl
       paint: {
         // This is the first thing you see when the app opens, on a globe that
         // may be showing a whole hemisphere — at the old 5px it was a speck.
-        'circle-radius': sizeByVisits(10, 7),
+        'circle-radius': SIZE.countryDot,
         'circle-color': C.blue,
         'circle-stroke-color': C.ring,
         'circle-stroke-width': RING_WIDTH,
@@ -262,8 +273,9 @@ export function cityLayers(theme: MapTheme): [CircleLayerSpecification, CircleLa
       type: 'circle',
       source: SOURCES.cities,
       paint: {
-        'circle-radius': sizeByCount('placeCount', 19, 22),
-        'circle-color': C.blueGlow,
+        'circle-radius': SIZE.cityGlow,
+        // Matches the dot it sits behind, for the same reason the spot glow does.
+        'circle-color': ['coalesce', ['get', 'color'], C.blueGlow] as unknown as string,
         'circle-blur': 1,
         'circle-opacity': fadeBand(TIER.cityFadeIn, TIER.cityFadeOut, 0.36),
       },
@@ -273,8 +285,11 @@ export function cityLayers(theme: MapTheme): [CircleLayerSpecification, CircleLa
       type: 'circle',
       source: SOURCES.cities,
       paint: {
-        'circle-radius': sizeByCount('placeCount', 9.5, 9),
-        'circle-color': C.blue,
+        'circle-radius': SIZE.cityDot,
+        // A city visited on exactly one journey carries that journey's colour;
+        // one you have returned to across several keeps the neutral blue, because
+        // there is no single trip it belongs to. See `buildGeo`.
+        'circle-color': ['coalesce', ['get', 'color'], C.blue] as unknown as string,
         'circle-stroke-color': C.ring,
         'circle-stroke-width': RING_WIDTH,
         'circle-opacity': visible,
@@ -316,14 +331,37 @@ export function spotLayers(theme: MapTheme): [CircleLayerSpecification, CircleLa
   const C = PALETTE[theme]
   const visible = fadeIn(TIER.spotFadeIn)
 
+  /**
+   * A colour per journey, switching to a colour per day once you are close in.
+   *
+   * `step` rather than `interpolate`: a hard switch at zoom 9 is unambiguous, and
+   * blending between two per-feature colours would spend most of the zoom range
+   * showing a muddy average of the two things it is trying to distinguish.
+   *
+   * Zoom 9 is roughly "one city fills the screen" — the point at which every
+   * marker on screen belongs to the same trip, so the trip colour has stopped
+   * distinguishing anything and the day becomes the useful question.
+   *
+   * `coalesce` falls back to gold for anything with no journey at all.
+   */
+  const dotColor = [
+    'step',
+    ['zoom'],
+    ['coalesce', ['get', 'color'], C.gold],
+    9,
+    ['coalesce', ['get', 'dayColor'], ['get', 'color'], C.gold],
+  ] as unknown as string
+
   return [
     {
       id: LAYERS.spotGlow,
       type: 'circle',
       source: SOURCES.spots,
       paint: {
-        'circle-radius': sizeByVisits(22, 12),
-        'circle-color': C.goldGlow,
+        'circle-radius': SIZE.spotGlow,
+        // The glow takes the marker's own colour, not a fixed gold: a warm halo
+        // behind a violet dot reads as a rendering fault rather than as emphasis.
+        'circle-color': dotColor,
         'circle-blur': 1,
         'circle-opacity': fadeIn(TIER.spotFadeIn, 0.34),
       },
@@ -333,10 +371,11 @@ export function spotLayers(theme: MapTheme): [CircleLayerSpecification, CircleLa
       type: 'circle',
       source: SOURCES.spots,
       paint: {
-        'circle-radius': sizeByVisits(9.5, 5),
-        'circle-color': C.gold,
+        'circle-radius': SIZE.spotDot,
+        'circle-color': dotColor,
         // A white ring, not the old near-black one: at street zoom the basemap
-        // under a pin is pale, and dark-on-pale made the gold look muddy.
+        // under a pin is pale, and dark-on-pale made the gold look muddy. It also
+        // does the heavy lifting now that neighbouring dots can be similar hues.
         'circle-stroke-color': C.ring,
         'circle-stroke-width': RING_WIDTH,
         'circle-opacity': visible,
@@ -493,6 +532,67 @@ export function pinLayers(
 }
 
 /**
+ * The two ends of a tapped journey line: a hollow ring and a name.
+ *
+ * These are their own source rather than a filtered pass over the place markers
+ * because the markers do not exist below zoom 10 — and tapping a line is
+ * something you do at globe zoom, looking at a leg that spans a continent. The
+ * ring has to appear wherever you tapped, so it cannot inherit the tier fades.
+ *
+ * Hollow rather than filled so the coloured marker underneath still shows through
+ * at close zoom, and always labelled: an unnamed circle tells you where the leg
+ * ends but not *what* is there, which is the question that makes you tap it.
+ */
+export function legEndLayers(theme: MapTheme): [CircleLayerSpecification, SymbolLayerSpecification] {
+  const C = PALETTE[theme]
+
+  return [
+    {
+      id: LAYERS.legEndRing,
+      type: 'circle',
+      source: SOURCES.legEnds,
+      paint: {
+        'circle-radius': 13,
+        'circle-color': 'rgba(0,0,0,0)',
+        'circle-stroke-color': C.arcPicked,
+        'circle-stroke-width': 4,
+      },
+    },
+    {
+      id: LAYERS.legEndLabel,
+      type: 'symbol',
+      source: SOURCES.legEnds,
+      layout: {
+        'text-field': [
+          'format',
+          ['get', 'name'],
+          { 'text-font': ['literal', FONT_BOLD], 'font-scale': 1 },
+          '\n',
+          {},
+          ['get', 'role'],
+          { 'text-font': ['literal', FONT_REGULAR], 'font-scale': 0.82 },
+        ],
+        'text-font': FONT_BOLD,
+        'text-size': 13.5,
+        'text-offset': [0, 1.5],
+        'text-anchor': 'top',
+        'text-line-height': 1.2,
+        'text-padding': 4,
+        // The whole point is that both ends are readable at once, even if they
+        // collide with a basemap label.
+        'text-allow-overlap': true,
+        'text-ignore-placement': true,
+      },
+      paint: {
+        'text-color': C.labelInk,
+        'text-halo-color': C.labelHalo,
+        'text-halo-width': LABEL_HALO_WIDTH,
+      },
+    },
+  ]
+}
+
+/**
  * The journey lines: one solid light-blue arc per hop.
  *
  * Two passes over the same source, which is how a road is drawn on any real map
@@ -505,7 +605,9 @@ export function pinLayers(
  * moving line reads as "loading" rather than as a route. The arcs already carry
  * their direction of travel in their curve.
  */
-export function arcLayers(theme: MapTheme): [LineLayerSpecification, LineLayerSpecification] {
+export function arcLayers(
+  theme: MapTheme,
+): [LineLayerSpecification, LineLayerSpecification, LineLayerSpecification] {
   const C = PALETTE[theme]
   // Roughly doubled from the original hairline. At globe zoom these lines are
   // the diary's main visual, and 0.8px of them was invisible on a laptop.
@@ -533,25 +635,29 @@ export function arcLayers(theme: MapTheme): [LineLayerSpecification, LineLayerSp
     6.6,
   ] as unknown as number
 
-  /**
-   * A colour per journey, switching to a colour per day once you are close in.
-   *
-   * `step` rather than `interpolate`: a hard switch at zoom 9 is unambiguous, and
-   * blending between two per-feature colours would spend most of the zoom range
-   * showing a muddy average of the two things it is trying to distinguish.
-   *
-   * Zoom 9 is roughly "one city fills the screen" — the point at which every arc
-   * on screen belongs to the same trip, so the trip colour has stopped
-   * distinguishing anything and the day becomes the useful question.
-   */
-  const color = [
-    'step',
+  // Thick enough that the highlighted pair reads as "these two, out of all of
+  // them" even where a dozen arcs cross the same water.
+  const pickedWidth = [
+    'interpolate',
+    ['linear'],
     ['zoom'],
-    ['coalesce', ['get', 'color'], C.arcLine],
-    9,
-    ['coalesce', ['get', 'dayColor'], ['get', 'color'], C.arcLine],
-  ] as unknown as string
+    0,
+    3.4,
+    3,
+    4.6,
+    8,
+    6,
+  ] as unknown as number
 
+  /**
+   * One colour for every journey line.
+   *
+   * The per-trip colours live on the place markers instead. Lines are long, they
+   * cross, and they overlap: ten of them in ten colours reads as tangled wool, and
+   * the colour you are trying to follow is exactly the one hidden under the others.
+   * A dot is a single compact mark you can pick out of a crowd, so that is where
+   * the trip identity belongs — see `spotLayers`.
+   */
   return [
     {
       id: LAYERS.arcsCasing,
@@ -571,9 +677,23 @@ export function arcLayers(theme: MapTheme): [LineLayerSpecification, LineLayerSp
       source: SOURCES.arcs,
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
-        'line-color': color,
+        'line-color': C.arcLine,
         'line-width': width,
         'line-opacity': 0.95,
+      },
+    },
+    // The two legs either side of a tapped place, drawn brighter on top of the
+    // rest. Filtered to nothing until something is selected.
+    {
+      id: LAYERS.arcsPicked,
+      type: 'line',
+      source: SOURCES.arcs,
+      filter: ['==', ['get', 'id'], ''],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': C.arcPicked,
+        'line-width': pickedWidth,
+        'line-opacity': 1,
       },
     },
   ]

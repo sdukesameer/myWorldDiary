@@ -182,12 +182,15 @@ interface Aggregate {
   firstAt: number
   lastAt: number
   photoUrl: string | null
+  /** Distinct journey colours among this bucket's visits. */
+  journeyColours: Set<string>
 }
 
 function aggregate(
   index: AtlasIndex,
   keyOf: (place: AtlasPlace) => string | null,
   nameOf: (place: AtlasPlace) => string,
+  colours?: Map<string, VisitColour>,
 ): Aggregate[] {
   const buckets = new Map<string, Aggregate>()
 
@@ -212,6 +215,7 @@ function aggregate(
         firstAt: Number.POSITIVE_INFINITY,
         lastAt: 0,
         photoUrl: null,
+        journeyColours: new Set<string>(),
       }
       buckets.set(key, bucket)
     }
@@ -222,6 +226,15 @@ function aggregate(
     bucket.firstAt = Math.min(bucket.firstAt, ...times)
     bucket.lastAt = Math.max(bucket.lastAt, ...times)
     if (!bucket.photoUrl && place.photoUrl) bucket.photoUrl = place.photoUrl
+
+    // Every journey that touched this bucket. One of them means the bucket can
+    // wear that journey's colour; more than one means it honestly cannot.
+    if (colours) {
+      for (const visit of visits) {
+        const colour = colours.get(visit.id)?.colour
+        if (colour) bucket.journeyColours.add(colour)
+      }
+    }
   }
 
   return [...buckets.values()]
@@ -238,6 +251,8 @@ function feature(
 export interface IndexFilter {
   /** Keep only visits carrying this tag. */
   tag?: string | null
+  /** Keep only visits in this calendar year. null is every year. */
+  year?: number | null
   /** Drop these visit ids — used to hide an entry pending an undoable delete. */
   hideVisitIds?: ReadonlySet<string>
 }
@@ -256,11 +271,21 @@ export interface IndexFilter {
  * the wrong answer.
  */
 export function filterIndex(index: AtlasIndex, filter: IndexFilter): AtlasIndex {
-  const { tag, hideVisitIds } = filter
-  if (!tag && !hideVisitIds?.size) return index
+  const { tag, year, hideVisitIds } = filter
+  if (!tag && !year && !hideVisitIds?.size) return index
+
+  // A year filter narrows the *index*, not the rendered layers. That matters:
+  // filtering the layers by a timestamp range would keep a place whose first visit
+  // was 2018 and whose last was 2026 on screen for 2019, because the aggregate dot
+  // only carries first and last. Rebuilding from the year's visits means the dots,
+  // the arcs, the counts and the passport all describe that year exactly.
+  const yearPrefix = year ? String(year) : null
 
   const visits = index.payload.visits.filter(
-    (v) => (!tag || v.tags.includes(tag)) && !hideVisitIds?.has(v.id),
+    (v) =>
+      (!tag || v.tags.includes(tag)) &&
+      (!yearPrefix || v.visitedOn.startsWith(yearPrefix)) &&
+      !hideVisitIds?.has(v.id),
   )
   if (visits.length === index.payload.visits.length) return index
 
@@ -398,7 +423,57 @@ export function wishesNear(
   return out.sort((a, b) => a.km - b.km)
 }
 
+/** The journey colour and the within-journey day colour, per visit. */
+export interface VisitColour {
+  colour: string
+  dayColour: string
+}
+
+/**
+ * Which colour every visit belongs to.
+ *
+ * A trip's own colour wins if the visit is in one; otherwise the inferred
+ * 20-day journey supplies it. `dayColour` separates the individual days inside
+ * that journey, which is what you want once you have zoomed into a single city.
+ *
+ * Shared by the place markers and the journey lines so a dot and the leg that
+ * arrives at it can never disagree about which trip they belong to.
+ */
+export function visitColours(index: AtlasIndex): Map<string, VisitColour> {
+  const out = new Map<string, VisitColour>()
+  const groups = groupVisits(index.payload.visits)
+
+  groups.forEach((group, groupIndex) => {
+    const days = [
+      ...new Set(
+        group.visitIds
+          .map((id) => index.visitsById.get(id)?.visitedOn)
+          .filter((d): d is string => Boolean(d)),
+      ),
+    ].sort()
+
+    for (const id of group.visitIds) {
+      const visit = index.visitsById.get(id)
+      const on = visit?.visitedOn
+      const dayIndex = on ? Math.max(days.indexOf(on), 0) : 0
+      // Always from the journey's position in time, never from the trip row's own
+      // `color`. Those were stamped when the trip was created, from an older palette
+      // that had pairs a colourblind reader could not separate; honouring them would
+      // mean a diary's markers were only as distinguishable as the day each trip
+      // happened to be made. The palette is the guarantee, so the palette decides.
+      out.set(id, {
+        colour: colourForGroup(groupIndex),
+        dayColour: colourForDay(dayIndex),
+      })
+    }
+  })
+
+  return out
+}
+
 export function buildGeo(index: AtlasIndex): AtlasGeo {
+  const colours = visitColours(index)
+
   // --- Tier 3: the exact places, shown from zoom 10 up ---------------------
   const spots: GeoJSON.Feature[] = []
   for (const place of index.payload.places) {
@@ -408,6 +483,11 @@ export function buildGeo(index: AtlasIndex): AtlasGeo {
     const sorted = [...visits].sort((a, b) => a.visitedOn.localeCompare(b.visitedOn))
     const latest = sorted[sorted.length - 1]!
     const times = sorted.map((v) => toUnix(v.visitedOn))
+
+    // A place you have been to twice belongs to two journeys. The marker takes
+    // the most recent one, matching the date on its own label — so the dot and
+    // the text under it always describe the same visit.
+    const colour = colours.get(latest.id)
 
     spots.push(
       feature(place.lng, place.lat, {
@@ -422,6 +502,8 @@ export function buildGeo(index: AtlasIndex): AtlasGeo {
         firstAt: Math.min(...times),
         lastAt: Math.max(...times),
         hasPhoto: Boolean(place.photoUrl),
+        color: colour?.colour ?? null,
+        dayColor: colour?.dayColour ?? null,
       }),
     )
   }
@@ -431,8 +513,15 @@ export function buildGeo(index: AtlasIndex): AtlasGeo {
     index,
     (p) => (p.cityName ? `${p.countryCode ?? '??'}:${p.cityName}` : null),
     (p) => p.cityName ?? p.name,
+    colours,
   ).map((b) => {
     const c = centroid(b.points)
+    // A city you visited on one journey wears that journey's colour, so the trip
+    // is legible while zoomed out among its cities and not only once you are
+    // close enough to see individual places. A city you have returned to on three
+    // separate trips keeps the neutral blue: there is no single true colour for
+    // it, and picking one would claim something the data does not say.
+    const single = b.journeyColours.size === 1 ? [...b.journeyColours][0]! : null
     return feature(c.lng, c.lat, {
       tier: 'city',
       id: `city:${b.key}`,
@@ -444,6 +533,8 @@ export function buildGeo(index: AtlasIndex): AtlasGeo {
       placeCount: b.placeCount,
       firstAt: b.firstAt,
       lastAt: b.lastAt,
+      color: single,
+      journeyCount: b.journeyColours.size,
     })
   })
 
@@ -533,26 +624,6 @@ export function buildArcs(index: AtlasIndex): GeoJSON.FeatureCollection {
   const features: GeoJSON.Feature[] = []
   const hops = index.chronological
 
-  // Which journey each visit belongs to, and which day within it — the two things
-  // the arc colours encode.
-  const groups = groupVisits(index.payload.visits)
-  const groupOfVisit = new Map<string, { colour: string; dayColour: string }>()
-  groups.forEach((group, groupIndex) => {
-    const colour = colourForGroup(groupIndex)
-    const days = [
-      ...new Set(
-        group.visitIds
-          .map((id) => index.visitsById.get(id)?.visitedOn)
-          .filter((d): d is string => Boolean(d)),
-      ),
-    ].sort()
-    for (const id of group.visitIds) {
-      const on = index.visitsById.get(id)?.visitedOn
-      const dayIndex = on ? days.indexOf(on) : 0
-      groupOfVisit.set(id, { colour, dayColour: colourForDay(Math.max(dayIndex, 0)) })
-    }
-  })
-
   for (let i = 1; i < hops.length; i++) {
     const from = hops[i - 1]!
     const to = hops[i]!
@@ -563,8 +634,6 @@ export function buildArcs(index: AtlasIndex): GeoJSON.FeatureCollection {
     const km = haversineKm(a, b)
     if (km < MIN_ARC_KM) continue
 
-    const grouping = groupOfVisit.get(to.id)
-    const trip = to.tripId ? index.tripsById.get(to.tripId) : undefined
     // Longer flights get more segments. The floor is 24 rather than a handful
     // because these arcs are curved — too few segments and the bow shows its
     // corners on a short hop that is nonetheless drawn large when zoomed in.
@@ -575,17 +644,29 @@ export function buildArcs(index: AtlasIndex): GeoJSON.FeatureCollection {
         type: 'Feature',
         geometry: { type: 'LineString', coordinates: line },
         properties: {
+          // Every line is one colour. Colouring the *lines* per trip turned the
+          // globe into a bowl of wool at any zoom where more than two journeys
+          // overlapped; the markers carry the colour instead, where a trip reads
+          // as a constellation of same-coloured dots and the lines stay quiet.
           id: `${from.id}->${to.id}`,
           fromId: from.place.id,
           toId: to.place.id,
+          // Both ends by name, so tapping a line can offer you somewhere to go
+          // without a second lookup.
+          fromName: from.place.name,
+          toName: to.place.name,
+          // And both ends by coordinate. These have to travel with the arc rather
+          // than be read back off its geometry: MapLibre serves a GeoJSON source as
+          // tiles, so `querySourceFeatures` hands back a line *clipped to the tile*
+          // — and the first vertex of that is wherever the line crossed into the
+          // tile, not where the journey started. That put the origin ring out in
+          // the middle of the sea.
+          fromLng: from.place.lng,
+          fromLat: from.place.lat,
+          toLng: to.place.lng,
+          toLat: to.place.lat,
           at: toUnix(to.visitedOn),
           km: Math.round(km),
-          // Three colours per arc, and the layer picks by zoom: a trip's own
-          // colour if it has one, the inferred journey's otherwise, and the
-          // day's colour once you are close enough for a single day to be the
-          // interesting distinction.
-          color: trip?.color ?? grouping?.colour ?? '#0270c4',
-          dayColor: grouping?.dayColour ?? trip?.color ?? '#0270c4',
           tripId: to.tripId,
         },
       })

@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import type { AtlasPlace, AtlasVisit } from '@shared/types'
 import MapGlobe from '@/components/MapGlobe'
-import type { SelectedFeature } from '@/components/MapGlobe'
+import type { SelectedFeature, SelectedLeg } from '@/components/MapGlobe'
 import BottomSheet from '@/components/BottomSheet'
 import PlacePanel from '@/components/PlacePanel'
 import PlaceForm from '@/components/PlaceForm'
@@ -13,7 +13,6 @@ import { useAtlas, ATLAS_KEY } from '@/hooks/useAtlas'
 import { useIsDesktop } from '@/hooks/useIsDesktop'
 import { UnauthorizedError, api } from '@/lib/api'
 import ThemeToggle from '@/components/ThemeToggle'
-import BulkImport from '@/components/BulkImport'
 import TagFilter from '@/components/TagFilter'
 import PlaceSearch from '@/components/PlaceSearch'
 import { filterIndex, buildGeo } from '@/lib/atlas'
@@ -32,7 +31,7 @@ import {
   IconRoute,
   IconSearch,
   IconSpinner,
-  IconTable,
+  IconX,
 } from '@/components/icons'
 
 /**
@@ -69,12 +68,17 @@ export default function GlobeRoute({
   const [searchParams, setSearchParams] = useSearchParams()
 
   const [selected, setSelected] = useState<SelectedFeature | null>(null)
+  /** A tapped journey line. Mutually exclusive with `selected`. */
+  const [leg, setLeg] = useState<SelectedLeg | null>(null)
   const [sheetHeight, setSheetHeight] = useState(0)
   const [timeCutoff, setTimeCutoff] = useState<number | null>(null)
   const [showArcs, setShowArcs] = useState(true)
+  /** Bumped by the wordmark to send the camera back to the landing view. */
+  const [homeSignal, setHomeSignal] = useState(0)
   const [form, setForm] = useState<PlaceFormInitial | null>(null)
-  const [importing, setImporting] = useState(false)
   const [tag, setTag] = useState<string | null>(null)
+  /** A single year to show, instead of everything up to a cutoff. */
+  const [year, setYear] = useState<number | null>(null)
   const [searching, setSearching] = useState(false)
   /**
    * An entry deleted a moment ago, still recoverable.
@@ -141,6 +145,9 @@ export default function GlobeRoute({
   const select = useCallback(
     (feature: SelectedFeature | null) => {
       setSelected(feature)
+      // A place and a leg are two answers to "what am I looking at", so opening
+      // one closes the other rather than leaving both highlighted at once.
+      if (feature) setLeg(null)
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev)
@@ -205,6 +212,22 @@ export default function GlobeRoute({
   }, [pendingDelete])
 
   const closeSheet = useCallback(() => select(null), [select])
+
+  /**
+   * Opens one end of the highlighted leg.
+   *
+   * `select` already clears the leg, so tapping an end swaps the leg card for
+   * that place's panel rather than stacking one on top of the other.
+   */
+  const goToLegEnd = useCallback(
+    (placeId: string) => {
+      const place = index?.placesById.get(placeId)
+      if (!place) return
+      setTag(null)
+      select({ tier: 'spot', id: place.id, name: place.name, lng: place.lng, lat: place.lat })
+    },
+    [index, select],
+  )
 
   /**
    * Adds a place to the wishlist, or removes it if it is already there.
@@ -299,6 +322,11 @@ export default function GlobeRoute({
     if (tag && !knownTags.includes(tag)) setTag(null)
   }, [tag, knownTags])
 
+  // Same for a year whose last entry has just been deleted or redated.
+  useEffect(() => {
+    if (year && index && !index.years.includes(year)) setYear(null)
+  }, [year, index])
+
   /**
    * The filtered view of the diary.
    *
@@ -311,8 +339,8 @@ export default function GlobeRoute({
     [pendingDelete],
   )
   const view = useMemo(
-    () => (index ? filterIndex(index, { tag, hideVisitIds: hidden }) : null),
-    [index, tag, hidden],
+    () => (index ? filterIndex(index, { tag, year, hideVisitIds: hidden }) : null),
+    [index, tag, year, hidden],
   )
   // Rebuilt only when something is actually filtered; otherwise the cached geo
   // from the query is reused untouched.
@@ -320,6 +348,27 @@ export default function GlobeRoute({
     () => (view && view !== index ? buildGeo(view) : geo),
     [view, index, geo],
   )
+
+  /**
+   * The four counts in the wordmark, for whatever is currently in view.
+   *
+   * Derived from `view` rather than `index` so they follow the tag filter and the
+   * pending-delete — the card is a description of the globe under it, not of the
+   * database.
+   */
+  const counts = useMemo(() => {
+    const countries = new Set<string>()
+    const cities = new Set<string>()
+    let places = 0
+    for (const place of view?.payload.places ?? []) {
+      if ((view?.visitsByPlace.get(place.id) ?? []).length === 0) continue
+      places += 1
+      if (place.countryCode) countries.add(place.countryCode)
+      // Keyed with the country, so a Springfield in two countries counts twice.
+      if (place.cityName) cities.add(`${place.countryCode ?? '??'}:${place.cityName}`)
+    }
+    return { countries: countries.size, cities: cities.size, places }
+  }, [view])
 
   // "On this day", once per day, if it is switched on in settings.
   useEffect(() => {
@@ -355,6 +404,9 @@ export default function GlobeRoute({
         geo={viewGeo}
         selected={selected}
         onSelect={select}
+        homeSignal={homeSignal}
+        leg={leg}
+        onSelectLeg={setLeg}
         onLongPress={(lngLat) => setForm({ coordinate: lngLat })}
         timeCutoff={timeCutoff}
         showArcs={showArcs}
@@ -363,37 +415,90 @@ export default function GlobeRoute({
       />
 
       {/* --- top bar ---
+          Search on the left, the wordmark in the middle, the controls on the
+          right — all on one row, so the title reads as part of the chrome rather
+          than as a card floating below it.
+
           On desktop the panel is a fixed slide-over on the right, so the
           controls shift left to stay reachable rather than hiding beneath it. */}
       <header
         className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 p-3 pt-safe px-safe transition-[padding] duration-300"
         style={{ paddingRight: isDesktop && selected ? PANEL_WIDTH : undefined }}
       >
-        {/* Search sits on the icon row, at the same size as its neighbours on a
-            phone and as a proper field once there is room for one. */}
-        <div className="pointer-events-auto flex gap-2">
+        {/* Search: icon-only on a phone, icon *beside* its label once there is
+            room. `sm:flex` is load-bearing — the base class is a `grid`, and a
+            grid with two children stacks them, which put the word "Search"
+            underneath the magnifier instead of next to it. */}
+        <div className="pointer-events-auto flex shrink-0 gap-2">
           <button
             onClick={() => setSearching(true)}
             aria-label="Search places"
             title="Search places — ⌘K"
-            className={`${CHROME_BUTTON} text-ink-faint sm:w-auto sm:justify-start sm:gap-2.5 sm:px-3.5`}
+            className={`${CHROME_BUTTON} text-ink-faint sm:flex sm:w-auto sm:items-center sm:justify-start sm:gap-2.5 sm:px-3.5`}
           >
             <IconSearch size={24} />
             <span className="hidden truncate text-sm sm:inline">Search</span>
           </button>
         </div>
 
-        <div className="pointer-events-auto flex gap-2">
-          <ThemeToggle choice={themeChoice} onCycle={onCycleTheme} className={CHROME_BUTTON} />
+        {/* The wordmark. Tapping it clears the selection, the tag filter and the
+            timeline — the way back to the whole globe. */}
+        <div
+          className={`flex min-w-0 flex-1 justify-center transition-opacity duration-200 ${
+            selected && !isDesktop ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
           <button
-            onClick={guard(() => setImporting(true))}
-            aria-label="Import a spreadsheet"
-            title={editable ? 'Import a spreadsheet' : READ_ONLY_MESSAGE}
-            aria-disabled={!editable}
-            className={`${CHROME_BUTTON} ${editable ? 'text-ink' : 'text-ink-faint/40'}`}
+            type="button"
+            onClick={() => {
+              select(null)
+              setLeg(null)
+              setTag(null)
+              setYear(null)
+              setTimeCutoff(null)
+              // And the camera, so this is a full return to the landing view
+              // rather than only clearing the filters you cannot see.
+              setHomeSignal((n) => n + 1)
+            }}
+            title="Back to the whole globe"
+            className="glass pointer-events-auto min-w-0 rounded-xl px-3 py-2 text-center active:scale-[0.98] sm:px-4"
           >
-            <IconTable size={25} />
+            <h1 className="truncate text-sm leading-tight font-semibold">My World Diary</h1>
+            {/* Outside in, the same order the globe itself resolves: countries,
+                then cities, then places, then the visits inside them.
+
+                Split across two deliberate lines rather than left to wrap. Four
+                counts do not fit on one line beside five buttons on a phone, and
+                a ragged three-line wrap breaking mid-pair ("48" / "cities") reads
+                far worse than two lines that each hold a complete thought. */}
+            <p className="text-[11px] leading-tight text-ink-faint">
+              <span className="block whitespace-nowrap">
+                {counts.countries} {counts.countries === 1 ? 'country' : 'countries'} ·{' '}
+                {counts.cities} {counts.cities === 1 ? 'city' : 'cities'}
+              </span>
+              <span className="block whitespace-nowrap">
+                {counts.places} {counts.places === 1 ? 'place' : 'places'} ·{' '}
+                {view.chronological.length} visits
+              </span>
+              {(index.payload.wishes.length > 0 || tag || year) && (
+                <span className="block whitespace-nowrap">
+                  {year && `${year}`}
+                  {year && (index.payload.wishes.length > 0 || tag) && ' · '}
+                  {index.payload.wishes.length > 0 && `${index.payload.wishes.length} wished`}
+                  {index.payload.wishes.length > 0 && tag && ' · '}
+                  {tag && `#${tag}`}
+                </span>
+              )}
+            </p>
           </button>
+        </div>
+
+        {/* Import is not here any more: it belongs with the other things you do
+            *to* the diary rather than on the map, and it lives in the passport
+            header now. Three buttons is also what leaves the title room to sit
+            between the two groups on a phone. */}
+        <div className="pointer-events-auto flex shrink-0 gap-2">
+          <ThemeToggle choice={themeChoice} onCycle={onCycleTheme} className={CHROME_BUTTON} />
           <Link
             to="/passport"
             aria-label="Passport and stats"
@@ -428,37 +533,6 @@ export default function GlobeRoute({
         </div>
       </header>
 
-      {/* --- the wordmark ---
-          Centred on its own row under the controls. It was previously crammed
-          into the top-left corner competing with four buttons for width; the
-          middle of the screen is where a title belongs and where there is room
-          for the counts to sit under it. Tapping it clears the selection, the
-          tag filter and the timeline — the way back to the whole globe. */}
-      <div
-        className={`pointer-events-none absolute inset-x-0 top-16 z-20 flex justify-center px-3 px-safe transition-opacity duration-200 ${
-          selected && !isDesktop ? 'opacity-0' : 'opacity-100'
-        }`}
-        style={{ paddingRight: isDesktop && selected ? PANEL_WIDTH : undefined }}
-      >
-        <button
-          type="button"
-          onClick={() => {
-            select(null)
-            setTag(null)
-            setTimeCutoff(null)
-          }}
-          title="Back to the whole globe"
-          className="glass pointer-events-auto rounded-xl px-4 py-2 text-center active:scale-[0.98]"
-        >
-          <h1 className="text-sm leading-tight font-semibold">myWorldDiary</h1>
-          <p className="text-[11px] text-ink-faint">
-            {view.payload.places.length} places · {view.chronological.length} visits
-            {index.payload.wishes.length > 0 && ` · ${index.payload.wishes.length} wished`}
-            {tag && ` · #${tag}`}
-          </p>
-        </button>
-      </div>
-
       {/* --- empty state --- */}
       {isEmpty && (
         <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center px-8">
@@ -466,14 +540,23 @@ export default function GlobeRoute({
             <div className="mx-auto grid h-11 w-11 place-items-center text-accent">
               <IconCompass size={40} />
             </div>
-            {tag ? (
+            {tag || year ? (
               <>
-                <p className="mt-2 font-medium">Nothing tagged #{tag}</p>
+                <p className="mt-2 font-medium">
+                  {tag && year
+                    ? `Nothing tagged #${tag} in ${year}`
+                    : tag
+                      ? `Nothing tagged #${tag}`
+                      : `Nothing recorded in ${year}`}
+                </p>
                 <p className="mt-1 text-sm text-ink-dim">
                   Clear the filter to see the whole globe again.
                 </p>
                 <button
-                  onClick={() => setTag(null)}
+                  onClick={() => {
+                    setTag(null)
+                    setYear(null)
+                  }}
                   className="mt-3 rounded-xl bg-accent/15 px-4 py-2 text-sm font-medium text-accent"
                 >
                   Clear filter
@@ -483,9 +566,9 @@ export default function GlobeRoute({
               <>
                 <p className="mt-2 font-medium">Your diary is empty</p>
                 <p className="mt-1 text-sm text-ink-dim">
-                  Tap the <span className="text-accent">+</span> button to add the first place,
-                  long-press anywhere on the globe to drop a pin, or use the import button above to
-                  bring in a whole spreadsheet.
+                  Tap the <span className="text-accent">+</span> button to add the first place, or
+                  long-press anywhere on the globe to drop a pin. To bring in a whole spreadsheet at
+                  once, open the passport and use the import button there.
                 </p>
               </>
             )}
@@ -493,15 +576,61 @@ export default function GlobeRoute({
         </div>
       )}
 
-      {/* --- bottom controls: timeline + add button ---
+      {/* --- bottom controls: the tapped leg, timeline, add button ---
           Sits above the home indicator via pb-safe, and hides while the sheet
           is open so it never floats over the panel content. */}
       <div
-        className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end gap-2 p-3 px-safe pb-safe transition-[opacity,padding] duration-300 ${
+        className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-2 p-3 px-safe pb-safe transition-[opacity,padding] duration-300 ${
           selected && !isDesktop ? 'pointer-events-none opacity-0' : 'opacity-100'
         }`}
         style={{ paddingRight: isDesktop && selected ? PANEL_WIDTH : undefined }}
       >
+        {/* --- the tapped journey line ---
+            Both ends, named and tappable. A highlighted arc on its own tells you
+            the shape of the leg but not what is at either end of it, and at globe
+            zoom the place markers it joins are not drawn at all — so the card is
+            the part that answers "where does this go, and take me there". */}
+        {leg && (
+          <div className="glass pointer-events-auto mx-auto flex w-full max-w-md items-center gap-2 rounded-2xl p-2 pl-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-medium tracking-wide text-ink-faint uppercase">
+                {leg.km.toLocaleString()} km
+                {leg.at > 0 &&
+                  ` · ${new Date(leg.at * 1000).toLocaleDateString('en-GB', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}`}
+              </p>
+              <div className="mt-0.5 flex items-center gap-1.5">
+                <button
+                  onClick={() => goToLegEnd(leg.fromId)}
+                  className="min-w-0 truncate rounded-lg px-1.5 py-1 text-sm font-semibold text-ink underline decoration-ink-faint/40 decoration-1 underline-offset-2 active:bg-raise"
+                >
+                  {leg.fromName}
+                </button>
+                <span aria-hidden className="shrink-0 text-ink-faint">
+                  &rarr;
+                </span>
+                <button
+                  onClick={() => goToLegEnd(leg.toId)}
+                  className="min-w-0 truncate rounded-lg px-1.5 py-1 text-sm font-semibold text-ink underline decoration-ink-faint/40 decoration-1 underline-offset-2 active:bg-raise"
+                >
+                  {leg.toName}
+                </button>
+              </div>
+            </div>
+            <button
+              onClick={() => setLeg(null)}
+              aria-label="Clear the highlighted leg"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-ink-faint active:bg-raise"
+            >
+              <IconX size={22} />
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-end gap-2">
         {/* The journey-lines toggle lives down here with the timeline rather than
             up in the header: both are controls for what the *map* is showing, and
             five 48px buttons plus the title card overflowed a phone's width. */}
@@ -521,7 +650,14 @@ export default function GlobeRoute({
 
         {view.years.length >= 1 && (
           <div className="min-w-0 flex-1">
-            <TimelineScrubber years={view.years} value={timeCutoff} onChange={setTimeCutoff} />
+            <TimelineScrubber
+              allYears={index.years}
+              years={view.years}
+              value={timeCutoff}
+              onChange={setTimeCutoff}
+              year={year}
+              onYearChange={setYear}
+            />
           </div>
         )}
 
@@ -536,6 +672,7 @@ export default function GlobeRoute({
         >
           <IconPlus size={32} />
         </button>
+        </div>
       </div>
 
       {/* --- detail sheet --- */}
@@ -631,14 +768,6 @@ export default function GlobeRoute({
             onSignedIn()
           }}
           onClose={() => setSigningIn(false)}
-        />
-      )}
-
-      {importing && (
-        <BulkImport
-          trips={index.payload.trips}
-          onClose={() => setImporting(false)}
-          onImported={refresh}
         />
       )}
     </div>

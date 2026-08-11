@@ -3,13 +3,16 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import PassportPages from '@/components/PassportPages'
 import Settings from '@/components/Settings'
+import BulkImport from '@/components/BulkImport'
+import CoverageDetail from '@/components/CoverageDetail'
+import type { CoverageTarget } from '@/components/CoverageDetail'
 import type { AtlasPlace } from '@shared/types'
 import { useAtlas, ATLAS_KEY } from '@/hooks/useAtlas'
 import { formatVisitDate } from '@/lib/atlas'
 import { continentOf, CONTINENTS } from '@/lib/continents'
 import type { Continent } from '@/lib/continents'
 import { flagEmoji, formatKm, haversineKm } from '@/lib/geo'
-import { UnauthorizedError, api } from '@/lib/api'
+import { UnauthorizedError } from '@/lib/api'
 import ThemeToggle from '@/components/ThemeToggle'
 import type { ThemeChoice } from '@/lib/theme'
 import { tripStats } from '@/lib/trips'
@@ -19,14 +22,14 @@ import type { Access } from '@/lib/access'
 import {
   IconBookmark,
   IconChevronLeft,
-  IconCheck,
   IconChevronRight,
   IconFlag,
   IconGear,
+  IconPencil,
+  IconTable,
   IconKey,
   IconSpinner,
   IconSuitcase,
-  IconTrash,
 } from '@/components/icons'
 
 /** UN member states plus observers — the denominator for "% of the world". */
@@ -53,10 +56,9 @@ export default function PassportRoute({
   const { index, isLoading, error } = useAtlas()
   const queryClient = useQueryClient()
   const [showSettings, setShowSettings] = useState(false)
-  const [showAllVisits, setShowAllVisits] = useState(false)
-  /** Entry ids ticked for deletion. */
-  const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [deleting, setDeleting] = useState(false)
+  const [importing, setImporting] = useState(false)
+  /** The country or continent whose detail sheet is open. */
+  const [coverage, setCoverage] = useState<CoverageTarget | null>(null)
 
   const refresh = useCallback(
     () => queryClient.invalidateQueries({ queryKey: ATLAS_KEY }),
@@ -65,130 +67,11 @@ export default function PassportRoute({
   const [signingIn, setSigningIn] = useState(false)
   const editable = canEdit(access)
 
-  /**
-   * Edits made in the list but not yet written.
-   *
-   * Held here rather than saved per keystroke: retagging twelve entries is one
-   * decision, and a request per character would be both slow and impossible to
-   * undo. The bar at the bottom is the commit point, and nothing reaches the
-   * database until it is pressed.
-   */
-  const [edits, setEdits] = useState<
-    Map<string, { visitedOn?: string; tripId?: string | null; tags?: string[] }>
-  >(new Map())
-  const [saving, setSaving] = useState(false)
-
-  const editOne = useCallback(
-    (id: string, change: { visitedOn?: string; tripId?: string | null; tags?: string[] }) => {
-      setEdits((prev) => {
-        const next = new Map(prev)
-        next.set(id, { ...next.get(id), ...change })
-        return next
-      })
-    },
-    [],
-  )
-
-  /**
-   * Writes the pending edits.
-   *
-   * One request per distinct change rather than one per row: twelve entries moved
-   * to the same trip is a single call. Rows are grouped by the exact change made,
-   * which for the common case — tick a run of entries, set one trip — collapses to
-   * one round trip.
-   */
-  const saveEdits = useCallback(async () => {
-    if (!edits.size || saving) return
-    setSaving(true)
-    try {
-      const byChange = new Map<string, { ids: string[]; set: Record<string, unknown> }>()
-      for (const [id, change] of edits) {
-        const key = JSON.stringify(change)
-        const bucket = byChange.get(key)
-        if (bucket) bucket.ids.push(id)
-        else byChange.set(key, { ids: [id], set: change as Record<string, unknown> })
-      }
-      for (const { ids, set } of byChange.values()) {
-        await api.patchVisits(ids, set)
-      }
-      setEdits(new Map())
-      setSelected(new Set())
-      refresh()
-    } catch (err) {
-      if (err instanceof UnauthorizedError) onLocked()
-      else window.alert('Could not save those changes.')
-    } finally {
-      setSaving(false)
-    }
-  }, [edits, saving, refresh, onLocked])
-
-  /** Applies one change to every ticked row at once. */
-  const applyToSelected = useCallback(
-    (change: { visitedOn?: string; tripId?: string | null; tags?: string[] }) => {
-      setEdits((prev) => {
-        const next = new Map(prev)
-        for (const id of selected) next.set(id, { ...next.get(id), ...change })
-        return next
-      })
-    },
-    [selected],
-  )
-
   useEffect(() => {
     if (error instanceof UnauthorizedError) onLocked()
   }, [error, onLocked])
 
 
-
-  const allSelected = Boolean(index) && selected.size === index!.chronological.length
-
-  const toggleOne = useCallback((id: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }, [])
-
-  const toggleAll = useCallback(() => {
-    if (!index) return
-    setSelected((prev) =>
-      prev.size === index.chronological.length
-        ? new Set()
-        : new Set(index.chronological.map((v) => v.id)),
-    )
-  }, [index])
-
-  /**
-   * Removes every ticked entry in one request.
-   *
-   * One confirm for the whole selection rather than one per row — the point of
-   * selecting twelve things is not to then answer twelve dialogs.
-   */
-  const deleteSelected = useCallback(async () => {
-    const ids = [...selected]
-    if (!ids.length || deleting) return
-    if (
-      !window.confirm(
-        `Delete ${ids.length} ${ids.length === 1 ? 'entry' : 'entries'}? This cannot be undone.`,
-      )
-    ) {
-      return
-    }
-
-    setDeleting(true)
-    try {
-      await api.deleteVisits(ids)
-      setSelected(new Set())
-      refresh()
-    } catch (err) {
-      if (err instanceof UnauthorizedError) onLocked()
-      else window.alert('Could not delete those entries. Nothing was changed.')
-    } finally {
-      setDeleting(false)
-    }
-  }, [selected, deleting, refresh, onLocked])
 
   const trips = useMemo(() => (index ? tripStats(index) : []), [index])
 
@@ -386,6 +269,30 @@ export default function PassportRoute({
           className="ml-auto h-11 w-11"
           size={22}
         />
+        {/* Every entry, on its own page. It used to be a section that unfolded at
+            the bottom of this one; it is a working list of a hundred-odd rows and it
+            deserves its own screen and its own scroll. */}
+        <Link
+          to="/entries"
+          aria-label="Every entry"
+          title={editable ? 'Every entry — edit dates, trips and tags' : 'Every entry'}
+          className="grid h-11 w-11 place-items-center rounded-full text-ink-dim active:bg-raise"
+        >
+          <IconPencil size={21} />
+        </Link>
+        {/* Spreadsheet import. It used to sit on the globe, but importing is
+            something you do *to* the diary rather than to the map, and it belongs
+            next to the other bulk tools in settings. */}
+        {editable && (
+          <button
+            onClick={() => setImporting(true)}
+            aria-label="Import a spreadsheet"
+            title="Import a spreadsheet"
+            className="grid h-11 w-11 place-items-center rounded-full text-ink-dim active:bg-raise"
+          >
+            <IconTable size={22} />
+          </button>
+        )}
         {editable ? (
           <button
             onClick={() => setShowSettings(true)}
@@ -456,6 +363,53 @@ export default function PassportRoute({
             , or {((stats.totalKm / MOON_KM) * 100).toFixed(1)}% of the distance to the Moon.
           </p>
         )}
+
+        {/* --- milestones ---
+            Tiles rather than full-width rows, and directly under the distance
+            they belong with: these are five short facts, and five rows each
+            taking a whole line pushed the rest of the passport off the screen.
+            Two columns on a phone, four once there is room. */}
+        <section>
+          <h2 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Milestones</h2>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {stats.busiestYear && stats.years.length > 1 && (
+              /* The year page, the same place its bar on the graph leads to. */
+              <Milestone
+                label="Busiest year"
+                place={String(stats.busiestYear.year)}
+                to={`/year/${stats.busiestYear.year}`}
+                detail={`${stats.busiestYear.count} visits`}
+                accent
+              />
+            )}
+            {stats.latest && (
+              <Milestone
+                label="Most recent"
+                place={stats.latest.place.name}
+                placeId={stats.latest.place.id}
+                detail={formatVisitDate(stats.latest.visitedOn, stats.latest.precision)}
+              />
+            )}
+            {stats.mostVisited?.place && (
+              <Milestone
+                label="Most visited"
+                place={stats.mostVisited.place.name}
+                placeId={stats.mostVisited.place.id}
+                detail={`${stats.mostVisited.count} visits`}
+              />
+            )}
+            {stats.longestHop && (
+              <Milestone
+                label="Longest journey"
+                place={stats.longestHop.from}
+                place2={stats.longestHop.to}
+                placeId={stats.longestHop.placeId}
+                detail={formatKm(stats.longestHop.km)}
+              />
+            )}
+          </div>
+        </section>
+
 
         {stats.onThisDay.length > 0 && (
           <section className="rounded-2xl border border-gold/20 bg-gold/5 p-4">
@@ -540,16 +494,25 @@ export default function PassportRoute({
         {stats.continentCounts.size > 0 && (
           <section>
             <h2 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Continents</h2>
+            {/* Every continent, not only the ones you have been to: the empty
+                ones are the interesting half of this list, and tapping one shows
+                which of its countries are still waiting. */}
             <div className="flex flex-wrap gap-2">
-              {CONTINENTS.filter((c) => stats.continentCounts.has(c)).map((continent) => (
-                <span
-                  key={continent}
-                  className="rounded-full bg-slate-veil/60 px-3 py-1.5 text-sm"
-                >
-                  {continent}{' '}
-                  <span className="text-ink-faint">{stats.continentCounts.get(continent)}</span>
-                </span>
-              ))}
+              {CONTINENTS.map((continent) => {
+                const count = stats.continentCounts.get(continent) ?? 0
+                return (
+                  <button
+                    key={continent}
+                    onClick={() => setCoverage({ kind: 'continent', name: continent })}
+                    className={`rounded-full px-3 py-1.5 text-sm active:scale-95 ${
+                      count > 0 ? 'bg-slate-veil/60' : 'bg-slate-veil/25 text-ink-faint'
+                    }`}
+                  >
+                    {continent}{' '}
+                    <span className={count > 0 ? 'text-ink-faint' : ''}>{count}</span>
+                  </button>
+                )
+              })}
             </div>
           </section>
         )}
@@ -576,9 +539,10 @@ export default function PassportRoute({
 
             <ul className="space-y-1.5">
               {stats.countryCoverage.map((c) => (
-                <li
-                  key={c.code}
-                  className="flex items-center gap-3 rounded-xl bg-slate-veil/60 p-3"
+                <li key={c.code}>
+                <button
+                  onClick={() => setCoverage({ kind: 'country', code: c.code })}
+                  className="flex w-full items-center gap-3 rounded-xl bg-slate-veil/60 p-3 text-left active:bg-slate-veil"
                 >
                   <span className="shrink-0 text-2xl leading-none">{flagEmoji(c.code)}</span>
                   <span className="min-w-0 flex-1">
@@ -600,6 +564,8 @@ export default function PassportRoute({
                       }}
                     />
                   </span>
+                  <IconChevronRight size={18} className="shrink-0 text-ink-faint" />
+                </button>
                 </li>
               ))}
             </ul>
@@ -613,10 +579,11 @@ export default function PassportRoute({
           </h2>
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
             {stats.countries.map((c) => (
-              <div
+              <button
                 key={c.code}
+                onClick={() => setCoverage({ kind: 'country', code: c.code })}
                 title={`${c.name} — first visited ${c.firstOn}, ${c.visits} visit${c.visits === 1 ? '' : 's'}`}
-                className="flex flex-col items-center rounded-xl bg-slate-veil/60 p-2.5"
+                className="flex flex-col items-center rounded-xl bg-slate-veil/60 p-2.5 active:scale-95"
               >
                 <span className="text-3xl leading-none">{flagEmoji(c.code)}</span>
                 <span className="mt-1.5 w-full truncate text-center text-[11px] text-ink-dim">
@@ -625,7 +592,7 @@ export default function PassportRoute({
                 <span className="text-[10px] text-ink-faint">
                   {c.firstOn.slice(0, 4)} · {c.visits}
                 </span>
-              </div>
+              </button>
             ))}
           </div>
         </section>
@@ -635,12 +602,13 @@ export default function PassportRoute({
             <h2 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Most used tags</h2>
             <div className="flex flex-wrap gap-1.5">
               {stats.topTags.map(({ tag, count }) => (
-                <span
+                <button
                   key={tag}
-                  className="rounded-full bg-accent/10 px-2.5 py-1 text-[13px] text-accent"
+                  onClick={() => setCoverage({ kind: 'tag', tag })}
+                  className="rounded-full bg-accent/10 px-2.5 py-1 text-[13px] text-accent active:scale-95"
                 >
                   {tag} <span className="opacity-60">{count}</span>
-                </span>
+                </button>
               ))}
             </div>
           </section>
@@ -658,8 +626,17 @@ export default function PassportRoute({
             </h2>
             <ul className="space-y-2">
               {trips.map((t) => (
-                <li key={t.trip.id} className="rounded-xl bg-slate-veil/60 p-3.5">
-                  <p className="font-medium">{t.trip.title}</p>
+                <li key={t.trip.id}>
+                <button
+                  onClick={() => setCoverage({ kind: 'trip', id: t.trip.id })}
+                  className="w-full rounded-xl bg-slate-veil/60 p-3.5 text-left active:bg-slate-veil"
+                >
+                  <p className="flex items-center gap-1.5 font-medium">
+                    <span className="min-w-0 flex-1 truncate">{t.trip.title}</span>
+                    <span className="shrink-0 text-ink-faint">
+                      <IconChevronRight size={17} />
+                    </span>
+                  </p>
                   <p className="mt-0.5 text-[12px] text-ink-faint">
                     {formatVisitDate(t.firstOn, 'day')}
                     {t.lastOn !== t.firstOn ? ` – ${formatVisitDate(t.lastOn, 'day')}` : ''}
@@ -689,306 +666,19 @@ export default function PassportRoute({
                       ))}
                     </span>
                   </div>
+                </button>
                 </li>
               ))}
             </ul>
           </section>
         )}
 
-        <section className="space-y-2">
-          <h2 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Milestones</h2>
-
-          {stats.first && (
-            <Milestone
-              label="First entry"
-              place={stats.first.place.name}
-              placeId={stats.first.place.id}
-              detail={formatVisitDate(stats.first.visitedOn, stats.first.precision)}
-            />
-          )}
-          {stats.latest && (
-            <Milestone
-              label="Most recent"
-              place={stats.latest.place.name}
-              placeId={stats.latest.place.id}
-              detail={formatVisitDate(stats.latest.visitedOn, stats.latest.precision)}
-            />
-          )}
-          {stats.mostVisited?.place && (
-            <Milestone
-              label="Most visited"
-              place={stats.mostVisited.place.name}
-              placeId={stats.mostVisited.place.id}
-              detail={`${stats.mostVisited.count} visits`}
-            />
-          )}
-          {stats.longestHop && (
-            <Milestone
-              label="Longest single journey"
-              place={`${stats.longestHop.from} → ${stats.longestHop.to}`}
-              placeId={stats.longestHop.placeId}
-              detail={formatKm(stats.longestHop.km)}
-            />
-          )}
-          {stats.busiestYear && stats.years.length > 1 && (
-            <div className="flex items-center justify-between rounded-xl bg-slate-veil/60 p-3.5">
-              <span>
-                <span className="block text-[11px] tracking-wide text-ink-faint uppercase">
-                  Busiest year
-                </span>
-                <span className="font-medium">{stats.busiestYear.year}</span>
-              </span>
-              <span className="text-sm text-ink-dim">{stats.busiestYear.count} visits</span>
-            </div>
-          )}
-        </section>
-
-        {/* --- every entry ---
-            Collapsed by default: a long diary would otherwise push the stats
-            above off the top of a phone screen for no one's benefit. */}
-        <section>
-          <button
-            onClick={() => setShowAllVisits((v) => !v)}
-            aria-expanded={showAllVisits}
-            className="flex w-full items-center justify-between rounded-xl bg-slate-veil/60 p-3.5 text-left active:bg-slate-veil"
-          >
-            <span>
-              <span className="block font-medium">Every entry</span>
-              <span className="text-sm text-ink-faint">
-                All {stats.visitCount} visits, newest first
-              </span>
-            </span>
-            <span className={`text-ink-faint transition-transform ${showAllVisits ? 'rotate-90' : ''}`}>
-              <IconChevronRight size={20} />
-            </span>
-          </button>
-
-          {showAllVisits && (
-            <>
-              <div
-                className={`mt-2 flex items-center justify-between px-3 text-[12px] ${
-                  editable ? '' : 'hidden'
-                }`}
-              >
-                <button onClick={toggleAll} className="font-medium text-accent">
-                  {allSelected ? 'Clear selection' : `Select all ${index.chronological.length}`}
-                </button>
-                {selected.size > 0 && (
-                  <span className="text-ink-faint">{selected.size} selected</span>
-                )}
-              </div>
-
-              {/* One change, applied to everything ticked. */}
-              {selected.size > 0 && (
-                <div className="mt-1.5 flex flex-wrap gap-2 rounded-xl bg-void/50 p-2.5">
-                  <select
-                    onChange={(e) => {
-                      applyToSelected({ tripId: e.target.value || null })
-                      e.currentTarget.selectedIndex = 0
-                    }}
-                    aria-label={`Set the trip for ${selected.size} entries`}
-                    className="field field-sm min-w-0 flex-1 text-[12px]"
-                  >
-                    <option value="__">Move {selected.size} to a trip…</option>
-                    <option value="">No trip</option>
-                    {[...index.tripsById.values()].map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.title}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    placeholder={`Set tags on ${selected.size}…`}
-                    aria-label="Tags for the selected entries"
-                    onKeyDown={(e) => {
-                      if (e.key !== 'Enter') return
-                      e.preventDefault()
-                      const tags = e.currentTarget.value
-                        .split(/[,;|]/)
-                        .map((t) => t.trim().toLowerCase())
-                        .filter(Boolean)
-                      if (tags.length) applyToSelected({ tags })
-                      e.currentTarget.value = ''
-                    }}
-                    className="field field-sm min-w-0 flex-1 text-[12px]"
-                  />
-                </div>
-              )}
-
-              <ol className="mt-1 space-y-1">
-                {[...index.chronological].reverse().map((visit) => {
-                  const isChecked = selected.has(visit.id)
-                  return (
-                    <li key={visit.id}>
-                      <div
-                        className={`flex items-center gap-2 rounded-lg pr-3 transition-colors ${
-                          edits.has(visit.id)
-                            ? 'bg-gold/10 ring-1 ring-gold/30'
-                            : isChecked
-                              ? 'bg-accent/10'
-                              : ''
-                        }`}
-                      >
-                        {/* A real checkbox, so the whole row stays a link and the
-                            two actions never fight over the same tap. */}
-                        <label
-                          className={`grid h-11 w-11 shrink-0 cursor-pointer place-items-center ${
-                            editable ? '' : 'hidden'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => toggleOne(visit.id)}
-                            aria-label={`Select ${visit.place.name}, ${formatVisitDate(visit.visitedOn, visit.precision)}`}
-                            className="h-[18px] w-[18px] accent-[var(--color-accent)]"
-                          />
-                        </label>
-                        {editable ? (
-                          /* Date and trip are editable in place; the place itself is
-                             not — that is what the entry *is*, and changing it here
-                             would be a way to silently move a memory. */
-                          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 py-1.5">
-                            <input
-                              type="date"
-                              value={edits.get(visit.id)?.visitedOn ?? visit.visitedOn}
-                              onChange={(e) => editOne(visit.id, { visitedOn: e.target.value })}
-                              aria-label={`Date for ${visit.place.name}`}
-                              className="field field-sm w-[9.5rem] shrink-0"
-                            />
-                            <Link
-                              to={`/?place=${visit.place.id}`}
-                              className="min-w-0 flex-1 truncate text-sm underline-offset-2 hover:underline"
-                            >
-                              {visit.place.name}
-                              {visit.title && (
-                                <span className="text-ink-faint"> — {visit.title}</span>
-                              )}
-                            </Link>
-                            <select
-                              value={edits.get(visit.id)?.tripId ?? visit.tripId ?? ''}
-                              onChange={(e) =>
-                                editOne(visit.id, { tripId: e.target.value || null })
-                              }
-                              aria-label={`Trip for ${visit.place.name}`}
-                              className="field field-sm w-36 shrink-0 text-[12px]"
-                            >
-                              <option value="">No trip</option>
-                              {[...index.tripsById.values()].map((t) => (
-                                <option key={t.id} value={t.id}>
-                                  {t.title}
-                                </option>
-                              ))}
-                            </select>
-                            <input
-                              value={(edits.get(visit.id)?.tags ?? visit.tags).join(', ')}
-                              onChange={(e) =>
-                                editOne(visit.id, {
-                                  tags: e.target.value
-                                    .split(/[,;|]/)
-                                    .map((t) => t.trim().toLowerCase())
-                                    .filter(Boolean),
-                                })
-                              }
-                              placeholder="tags"
-                              aria-label={`Tags for ${visit.place.name}`}
-                              className="field field-sm w-40 shrink-0 text-[12px]"
-                            />
-                            <span className="shrink-0 text-sm">
-                              {flagEmoji(visit.place.countryCode)}
-                            </span>
-                          </div>
-                        ) : (
-                          <Link
-                            to={`/?place=${visit.place.id}`}
-                            className="flex min-w-0 flex-1 items-baseline gap-3 py-2"
-                          >
-                            <span className="w-24 shrink-0 text-[12px] text-ink-faint">
-                              {formatVisitDate(visit.visitedOn, visit.precision)}
-                            </span>
-                            <span className="min-w-0 flex-1 truncate text-sm">
-                              {visit.place.name}
-                              {visit.title && (
-                                <span className="text-ink-faint"> — {visit.title}</span>
-                              )}
-                            </span>
-                            <span className="shrink-0 text-sm">
-                              {flagEmoji(visit.place.countryCode)}
-                            </span>
-                          </Link>
-                        )}
-                      </div>
-                    </li>
-                  )
-                })}
-              </ol>
-            </>
-          )}
-        </section>
-
         <p className="px-1 text-[11px] leading-relaxed text-ink-faint">
-          Imports, backups and trip names live behind the gear at the top.
+          Tap a flag, a country, a continent, a trip or a tag to see what is inside it. The
+          pencil at the top opens every entry for editing; imports, backups and trip names
+          live behind the gear.
         </p>
       </div>
-
-      {/* --- delete bar ---
-          Appears the moment anything is ticked and floats above the scrolling
-          list, so the action stays reachable however far down you have selected. */}
-      {edits.size > 0 && (
-        <div
-          role="region"
-          aria-label="Unsaved changes"
-          className="fixed inset-x-0 bottom-0 z-30 px-3 pb-safe"
-        >
-          <div className="glass mx-auto mb-3 flex max-w-lg items-center gap-3 rounded-2xl px-3 py-2.5">
-            <button
-              onClick={() => setEdits(new Map())}
-              className="tap-target px-2 text-sm text-ink-dim"
-            >
-              Discard
-            </button>
-            <span className="min-w-0 flex-1 truncate text-sm">
-              {edits.size} {edits.size === 1 ? 'entry' : 'entries'} changed
-            </span>
-            <button
-              onClick={saveEdits}
-              disabled={saving}
-              className="flex shrink-0 items-center gap-2 rounded-xl bg-accent px-4 py-2.5 font-medium text-void disabled:opacity-50"
-            >
-              {saving ? <IconSpinner size={18} /> : <IconCheck size={18} />}
-              Save
-            </button>
-          </div>
-        </div>
-      )}
-
-      {selected.size > 0 && edits.size === 0 && (
-        <div
-          role="region"
-          aria-label="Selected entries"
-          className="fixed inset-x-0 bottom-0 z-30 px-3 pb-safe"
-        >
-          <div className="glass mx-auto mb-3 flex max-w-lg items-center gap-3 rounded-2xl px-3 py-2.5">
-            <button
-              onClick={() => setSelected(new Set())}
-              className="tap-target px-2 text-sm text-ink-dim"
-            >
-              Cancel
-            </button>
-            <span className="min-w-0 flex-1 truncate text-sm">
-              {selected.size} {selected.size === 1 ? 'entry' : 'entries'} selected
-            </span>
-            <button
-              onClick={deleteSelected}
-              disabled={deleting}
-              className="flex shrink-0 items-center gap-2 rounded-xl bg-rose px-4 py-2.5 font-medium text-void disabled:opacity-50"
-            >
-              {deleting ? <IconSpinner size={18} /> : <IconTrash size={18} />}
-              Delete
-            </button>
-          </div>
-        </div>
-      )}
 
       {signingIn && (
         <LoginDialog
@@ -1007,6 +697,26 @@ export default function PassportRoute({
           onCycleTheme={onCycleTheme}
           onChanged={refresh}
           onClose={() => setShowSettings(false)}
+        />
+      )}
+
+      {coverage && (
+        <CoverageDetail
+          index={index}
+          target={coverage}
+          onClose={() => setCoverage(null)}
+          // Swaps the sheet's subject in place rather than stacking a second one:
+          // from a continent you drill into a country, and Close returns you to
+          // the passport either way.
+          onPickCountry={(code) => setCoverage({ kind: 'country', code })}
+        />
+      )}
+
+      {importing && (
+        <BulkImport
+          trips={index.payload.trips}
+          onClose={() => setImporting(false)}
+          onImported={refresh}
         />
       )}
     </div>
@@ -1090,27 +800,55 @@ function Stat({ value, label }: { value: string; label: string }) {
   )
 }
 
+/**
+ * One milestone, as a tile.
+ *
+ * `place` is allowed two lines before it clips, because a milestone is usually an
+ * airport with a nine-word name and truncating it to "Netaji Subhash…" defeats the
+ * point of naming it at all.
+ */
 function Milestone({
   label,
   place,
+  place2,
   placeId,
+  to,
   detail,
+  accent,
 }: {
   label: string
   place: string
-  placeId: string
+  /** The far end of a journey. Given a line of its own rather than joined with an
+   *  arrow: "Netaji Subhash Chandra Bose International Airport → مطار زايد الدولي"
+   *  clamped to two lines showed only the first airport, which is the one piece of
+   *  a longest-journey tile that is not the point. */
+  place2?: string
+  placeId?: string
+  /** An explicit destination, for milestones that are not a place. */
+  to?: string
   detail: string
+  accent?: boolean
 }) {
   return (
     <Link
-      to={`/?place=${placeId}`}
-      className="flex items-center justify-between gap-3 rounded-xl bg-slate-veil/60 p-3.5 active:bg-slate-veil"
+      to={to ?? `/?place=${placeId}`}
+      className="flex h-full flex-col items-center rounded-xl bg-slate-veil/60 p-3 text-center active:bg-slate-veil"
     >
-      <span className="min-w-0">
-        <span className="block text-[11px] tracking-wide text-ink-faint uppercase">{label}</span>
-        <span className="block truncate font-medium">{place}</span>
+      <span className="text-[10px] leading-tight tracking-wide text-ink-faint uppercase">
+        {label}
       </span>
-      <span className="shrink-0 text-sm text-ink-dim">{detail}</span>
+      <span
+        className={`mt-1 text-sm leading-snug font-medium ${accent ? 'text-accent' : ''}`}
+      >
+        <span className={place2 ? 'line-clamp-1' : 'line-clamp-2'}>{place}</span>
+        {place2 && (
+          <span className="line-clamp-1 text-ink-dim">
+            <span aria-hidden>→ </span>
+            {place2}
+          </span>
+        )}
+      </span>
+      <span className="mt-auto pt-1 text-[11px] text-ink-dim">{detail}</span>
     </Link>
   )
 }

@@ -38,8 +38,8 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 | 📍 **Add places** | Search by name, or long-press the map to drop a pin |
 | 🗓️ **Fuzzy dates** | Record an exact day, just a month, or only a year — for memories that have faded |
 | ✈️ **Journey lines** | Elliptical flight-path arcs joining your visits in order |
-| 🎨 **A colour per trip** | Anything within 20 days is one journey and gets its own colour; zoom in and each *day* separates |
-| ⏳ **Timeline** | Drag or press play to watch your travels appear year by year |
+| 🎨 **A colour per trip** | Four validated hues on the *markers* — the measured maximum where every pair stays distinct for a colourblind reader; zoom in and each day separates. Lines stay one colour so they never tangle |
+| ⏳ **Timeline** | Drag or press play to watch your travels appear year by year, or pick one year to see only that |
 | 🌗 **Light & dark** | One button cycles device / light / dark, and the basemap changes with it |
 | 🧳 **Trips** | Ten places on one journey group under a single trip, created from the add form |
 | 🔖 **Wishlist** | Pin somewhere you want to go; one tap turns it into a memory once you have been |
@@ -47,7 +47,9 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 | 🗂️ **Spreadsheet import** | A CSV of names and dates; coordinates looked up and every row reviewed first |
 | 🔎 **Search** | One box for your own places *and* somewhere new — `⌘K` or `/`, Enter to open |
 | 🏷️ **Tag filter** | Show only `#beach` — the pins, the arcs and the timeline all narrow with it |
-| ☑️ **Bulk edit** | Tick entries in the passport to retag, redate, regroup or delete the lot in one go |
+| ☑️ **Bulk edit** | An entries page: filter, tick, and retag, redate, regroup or delete the lot in one go |
+| 🧭 **Tap a line** | Highlights that leg and names both ends, so you can jump to either |
+| 🗺️ **Tap a flag** | Every city in that country as photo tiles; tap a continent for what is still unvisited |
 | 🤖 **Automatic tags** | `historic`, `garden`, `railway` — read from what OpenStreetMap already knows. Free, no API key |
 | 🔔 **On this day** | An opt-in reminder when today is the anniversary of somewhere you went |
 | 📅 **Year in review** | One page per year: its arcs over a real map, countries first visited, busiest month |
@@ -278,7 +280,8 @@ The frame-rate and WebGL checks need a real device — the Simulator will not sh
 
 ## Importing a spreadsheet
 
-**Passport → Your data → Import a spreadsheet.**
+**Passport → the spreadsheet icon in the header** (or Settings → Your data → Import a
+spreadsheet).
 
 The fastest way to get a lifetime of travel in at once: a CSV where each row is one
 visit. Coordinates are looked up for you, and nothing is written until you have seen
