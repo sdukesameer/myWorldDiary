@@ -75,6 +75,25 @@ export default function GlobeRoute({
   const [showArcs, setShowArcs] = useState(true)
   /** Bumped by the wordmark to send the camera back to the landing view. */
   const [homeSignal, setHomeSignal] = useState(0)
+  /**
+   * Bumped to throw away a broken map and build a new one.
+   *
+   * Used as MapGlobe's React key, so incrementing it unmounts the dead map — GL
+   * context, sources, layers and all — and mounts a fresh one. That is the only
+   * recovery available for a lost WebGL context, and it is also the simplest cure
+   * for a basemap that never loaded.
+   */
+  const [mapGeneration, setMapGeneration] = useState(0)
+  /** What went wrong with the map, if anything, for the toast. */
+  const [mapTrouble, setMapTrouble] = useState<'context-lost' | 'style-failed' | null>(null)
+
+  const onMapCrash = useCallback((reason: 'context-lost' | 'style-failed') => {
+    setMapTrouble(reason)
+    // A rebuild is worth trying once per fault, not in a loop: if the basemap CDN
+    // is down, remounting forever would spin the phone's radio and battery for
+    // nothing. The toast offers the retry instead, so it is the user's call.
+    setMapGeneration((n) => (reason === 'context-lost' ? n + 1 : n))
+  }, [])
   const [form, setForm] = useState<PlaceFormInitial | null>(null)
   const [tag, setTag] = useState<string | null>(null)
   /** A single year to show, instead of everything up to a cutoff. */
@@ -401,13 +420,22 @@ export default function GlobeRoute({
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-void">
       <MapGlobe
+        key={mapGeneration}
         geo={viewGeo}
         selected={selected}
         onSelect={select}
         homeSignal={homeSignal}
+        onCrash={onMapCrash}
         leg={leg}
         onSelectLeg={setLeg}
-        onLongPress={(lngLat) => setForm({ coordinate: lngLat })}
+        // A visitor's long-press must not open the add form. It goes through the
+        // same guard as the + button, so the answer is the read-only toast rather
+        // than a form that cannot save.
+        onLongPress={
+          editable
+            ? (lngLat) => setForm({ coordinate: lngLat })
+            : () => setBlocked(true)
+        }
         timeCutoff={timeCutoff}
         showArcs={showArcs}
         bottomInset={sheetHeight}
@@ -758,6 +786,23 @@ export default function GlobeRoute({
           }}
           duration={4000}
           onExpire={() => setBlocked(false)}
+        />
+      )}
+
+      {mapTrouble && (
+        <Toast
+          message={
+            mapTrouble === 'context-lost'
+              ? 'The map restarted — your phone reclaimed it while you were away.'
+              : 'The map background could not load. Your places are all still here.'
+          }
+          actionLabel="Reload the map"
+          onAction={() => {
+            setMapTrouble(null)
+            setMapGeneration((n) => n + 1)
+          }}
+          duration={8000}
+          onExpire={() => setMapTrouble(null)}
         />
       )}
 

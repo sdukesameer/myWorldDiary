@@ -150,6 +150,14 @@ interface MapGlobeProps {
    * boolean so pressing the wordmark twice works the second time too.
    */
   homeSignal: number
+  /**
+   * Called when the WebGL context is lost, or when the basemap fails to load.
+   *
+   * The route responds by remounting this component with a fresh key. A lost
+   * context cannot be repaired in place — every buffer, texture and program the
+   * map built is gone — so the honest recovery is to build a new map.
+   */
+  onCrash?: (reason: 'context-lost' | 'style-failed') => void
   /** The journey line currently highlighted, if any. */
   leg: SelectedLeg | null
   onSelectLeg: (leg: SelectedLeg | null) => void
@@ -185,6 +193,7 @@ export default function MapGlobe({
   selected,
   onSelect,
   homeSignal,
+  onCrash,
   leg,
   onSelectLeg,
   onLongPress,
@@ -208,6 +217,8 @@ export default function MapGlobe({
   // it must read this through a ref rather than closing over the prop.
   const onSelectLegRef = useRef(onSelectLeg)
   onSelectLegRef.current = onSelectLeg
+  const onCrashRef = useRef(onCrash)
+  onCrashRef.current = onCrash
   /** Re-applies projection, sky, retint and our layers after a style swap. */
   const dressStyleRef = useRef<(() => void) | null>(null)
   const timeCutoffRef = useRef(timeCutoff)
@@ -353,6 +364,47 @@ export default function MapGlobe({
     // the symptom is a layer that simply never draws.
     map.on('error', (e) => console.error('[globe] maplibre error', e.error?.message ?? e))
 
+    /**
+     * The basemap could not be drawn.
+     *
+     * This is the "white sphere with my pins on it" failure: our own GeoJSON layers
+     * are local and always render, while the basemap is 40MB of vector tiles from a
+     * free CDN. When those fail — flaky phone signal, a captive portal, the CDN
+     * having a moment — MapLibre paints nothing underneath and the globe looks
+     * broken rather than offline.
+     *
+     * Tile errors are counted rather than acted on immediately: a handful of failed
+     * tiles at the edge of the viewport is normal and self-heals on the next pan.
+     * A style-level failure, or tiles failing in bulk, is not.
+     */
+    let tileErrors = 0
+    map.on('error', (e) => {
+      const status = (e as { error?: { status?: number } }).error?.status
+      const message = e.error?.message ?? ''
+      // 404s on individual tiles are routine at high zoom over ocean.
+      if (status === 404) return
+      tileErrors += 1
+      if (tileErrors === 12 || /style/i.test(message)) {
+        console.warn('[map] basemap failing to load', { tileErrors, message })
+        onCrashRef.current?.('style-failed')
+      }
+    })
+
+    /**
+     * The basemap style asks for sprite images we do not ship.
+     *
+     * OpenFreeMap's liberty style references a `wood-pattern` fill that its sprite
+     * sheet does not always serve, and MapLibre logs a warning per missing image
+     * forever. A 1x1 transparent pixel answers the request once and silences it —
+     * the pattern is decorative hatching on forest polygons, and its absence is
+     * invisible.
+     */
+    map.on('styleimagemissing', (e) => {
+      const id = e.id
+      if (map.hasImage(id)) return
+      map.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) })
+    })
+
     // Any deliberate interaction pauses the idle auto-rotate.
     const markInteraction = () => {
       lastInteractionRef.current = performance.now()
@@ -456,25 +508,28 @@ export default function MapGlobe({
     map.on('contextmenu', (e) => onLongPress?.({ lng: e.lngLat.lng, lat: e.lngLat.lat }))
 
     // --- WebGL context loss -------------------------------------------------
-    // iOS Safari discards WebGL contexts under memory pressure or when the tab
-    // is backgrounded. Without this the user returns to a dead grey rectangle.
+    /**
+     * The GPU took the canvas away.
+     *
+     * iOS Safari does this when the tab is backgrounded under memory pressure, or
+     * when too many WebGL contexts exist across tabs — and a globe that renders
+     * continuously while it idles is a prime candidate.
+     *
+     * `preventDefault` is required or the browser will not even attempt to restore
+     * the context. What it will *not* do is bring back the buffers, textures and
+     * shader programs this map built, so re-dressing the style in place (which is
+     * what this used to do) reattaches layers to a renderer that no longer has
+     * anywhere to draw them. The only honest recovery is a new map, which the route
+     * does by remounting this component.
+     */
     const canvas = map.getCanvas()
     const onContextLost = (e: Event) => {
       e.preventDefault()
-      console.warn('[globe] WebGL context lost')
-    }
-    const onContextRestored = () => {
-      console.info('[globe] WebGL context restored — reattaching layers')
+      console.warn('[globe] WebGL context lost — asking for a fresh map')
       readyRef.current = false
-      try {
-        map.resize()
-        dressStyle()
-      } catch (err) {
-        console.error('[globe] failed to restore', err)
-      }
+      onCrashRef.current?.('context-lost')
     }
     canvas.addEventListener('webglcontextlost', onContextLost, false)
-    canvas.addEventListener('webglcontextrestored', onContextRestored, false)
 
     const releaseGestures = containSafariGestures()
 
@@ -484,6 +539,11 @@ export default function MapGlobe({
     // a real battery cost for pure decoration.
     const stopLoop = startRafLoop((delta) => {
       if (!readyRef.current || reduceMotion) return
+      // A hidden tab must not keep the GPU busy. rAF is usually throttled when the
+      // page is backgrounded, but iOS Safari keeps servicing it for a while during
+      // the transition — long enough to spin a globe nobody is looking at, which is
+      // precisely the memory pressure that gets the WebGL context reclaimed.
+      if (document.hidden) return
 
       // Idle auto-rotate, only while zoomed out far enough to read as a globe.
       const idleFor = performance.now() - lastInteractionRef.current
@@ -502,10 +562,9 @@ export default function MapGlobe({
       stopLoop()
       releaseGestures()
       clearPress()
+      canvas.removeEventListener('webglcontextlost', onContextLost)
       window.removeEventListener('resize', onResize)
       window.removeEventListener('orientationchange', onResize)
-      canvas.removeEventListener('webglcontextlost', onContextLost)
-      canvas.removeEventListener('webglcontextrestored', onContextRestored)
       map.remove()
       mapRef.current = null
       readyRef.current = false

@@ -202,12 +202,12 @@ function fadeBand(
  * second ring.
  */
 const SIZE = {
-  countryGlow: 30,
-  countryDot: 13,
-  cityGlow: 26,
-  cityDot: 12,
-  spotGlow: 24,
-  spotDot: 11,
+  countryGlow: 18,
+  countryDot: 9,
+  cityGlow: 16,
+  cityDot: 8.5,
+  spotGlow: 15,
+  spotDot: 8,
 } as const
 
 export function countryLayers(theme: MapTheme): [CircleLayerSpecification, CircleLayerSpecification, SymbolLayerSpecification] {
@@ -497,7 +497,12 @@ export function pinLayers(
       type: 'circle',
       source: SOURCES.pins,
       paint: {
-        'circle-radius': ['case', ['get', 'isHome'], 9, 7.5] as unknown as number,
+        // `['==', …, true]` rather than a bare `['get','isHome']`: MapLibre types a
+        // `get` as `value`, not `boolean`, so feeding one straight into `case` makes
+        // the whole expression evaluate to null on any feature where the property is
+        // missing — and `circle-radius` then logs "expected number, found null" and
+        // falls back to a default size.
+        'circle-radius': ['case', ['==', ['get', 'isHome'], true], 8.5, 7] as unknown as number,
         'circle-color': C.pin,
         'circle-stroke-color': C.ring,
         'circle-stroke-width': RING_WIDTH,
