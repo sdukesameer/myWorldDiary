@@ -13,7 +13,13 @@ export type DatePrecision = 'day' | 'month' | 'year'
  * entries you typed by hand.
  */
 export type VisitSource = 'manual' | 'takeout' | 'seed' | 'csv'
-export type PhotoSource = 'manual' | 'local' | 'wikimedia' | 'staticmap'
+/**
+ * Where a place's photo came from.
+ *
+ * `upload` is yours, held in Netlify Blobs and served back through
+ * /api/photo/file. Every other source is a URL we merely point at.
+ */
+export type PhotoSource = 'manual' | 'local' | 'wikimedia' | 'staticmap' | 'upload'
 
 export interface AtlasPlace {
   id: string

@@ -193,6 +193,38 @@ export const api = {
     return request<PhotoResult>(`/api/photo?${q}`, { method: 'POST' })
   },
 
+  /**
+   * Uploads your own photo for a place.
+   *
+   * The `File` is sent as the raw request body with its own MIME type as the
+   * `Content-Type`, rather than wrapped in `FormData`. There is nothing else to
+   * send, so multipart would only add a parser on the server for no gain.
+   */
+  uploadPhoto: (placeId: string, file: File) =>
+    request<{ ok: true; photoUrl: string; bytes: number }>(
+      `/api/photo/upload?placeId=${encodeURIComponent(placeId)}`,
+      { method: 'POST', body: file, headers: { 'Content-Type': file.type } },
+    ),
+
+  /** Removes an uploaded photo and clears the place's photo fields. */
+  removePhoto: (placeId: string) =>
+    request<{ ok: true; photoUrl: null }>(
+      `/api/photo/upload?placeId=${encodeURIComponent(placeId)}`,
+      { method: 'DELETE' },
+    ),
+
+  /**
+   * Folds one duplicate place into another.
+   *
+   * Every visit on `dropId` moves to `keepId` and the empty row goes. Nothing
+   * about the visits themselves changes.
+   */
+  mergePlaces: (keepId: string, dropId: string) =>
+    request<{ ok: true; keepId: string; dropId: string; movedVisits: number }>(
+      '/api/places/merge',
+      { method: 'POST', body: JSON.stringify({ keepId, dropId }) },
+    ),
+
   /** Writes a reviewed spreadsheet. Reports on every row, pass or fail. */
   importBulk: (entries: BulkImportEntry[]) =>
     request<BulkImportResponse>('/api/import/bulk', {

@@ -4,6 +4,7 @@ import type { AtlasIndex } from '@/lib/atlas'
 import { ApiError, api } from '@/lib/api'
 import { describeBackfill, tagsFromOsm } from '@/lib/osmTags'
 import { colourForGroup, groupVisits } from '@/lib/grouping'
+import { findDuplicates } from '@/lib/duplicates'
 import type { VisitGroup } from '@/lib/grouping'
 import { formatVisitDate } from '@/lib/atlas'
 import ImportReview from '@/components/ImportReview'
@@ -230,6 +231,12 @@ export default function Settings({
                 onNotice={setNotice}
               />
               <BackfillTags
+                index={index}
+                onChanged={onChanged}
+                onError={setError}
+                onNotice={setNotice}
+              />
+              <FindDuplicates
                 index={index}
                 onChanged={onChanged}
                 onError={setError}
@@ -1421,5 +1428,145 @@ function BackfillTags({
         </span>
       </span>
     </button>
+  )
+}
+
+/**
+ * The same place recorded twice, and a way to fold the pairs together.
+ *
+ * A diary assembled from a geocoder, a spreadsheet and Google Takeout accumulates
+ * these silently: "Howrah Junction" and "Howrah Railway Station", sixty metres
+ * apart, two dots on the map and a visit count that under-reports the station you
+ * pass through most.
+ *
+ * Detection runs locally on the atlas already in memory — no request, no waiting —
+ * and every pair is shown with its distance and why it matched, because a merge
+ * cannot be undone and the judgement has to be yours.
+ */
+function FindDuplicates({
+  index,
+  onChanged,
+  onError,
+  onNotice,
+}: {
+  index: AtlasIndex
+  onChanged: () => void
+  onError: (m: string) => void
+  onNotice: (m: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
+  /** Pairs dismissed this session — genuinely different places, left alone. */
+  const [ignored, setIgnored] = useState<Set<string>>(new Set())
+
+  const pairs = findDuplicates(index).filter((p) => !ignored.has(p.drop.id))
+
+  async function merge(keepId: string, dropId: string, keepName: string) {
+    if (busy) return
+    setBusy(dropId)
+    try {
+      const result = await api.mergePlaces(keepId, dropId)
+      onNotice(
+        `Merged into “${keepName}” — ${result.movedVisits} ${
+          result.movedVisits === 1 ? 'entry' : 'entries'
+        } moved.`,
+      )
+      onChanged()
+    } catch (err) {
+      onError(err instanceof ApiError ? err.message : 'Could not merge those places.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  if (!open) {
+    return (
+      <button
+        onClick={() => setOpen(true)}
+        className="flex w-full items-center gap-3 rounded-xl bg-slate-veil/60 p-3.5 text-left active:bg-slate-veil"
+      >
+        <span className="shrink-0 text-accent">
+          <IconSearch size={22} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">
+            {pairs.length > 0
+              ? `Review ${pairs.length} possible ${pairs.length === 1 ? 'duplicate' : 'duplicates'}`
+              : 'Look for duplicate places'}
+          </span>
+          <span className="block text-sm leading-snug text-ink-faint">
+            The same doorway recorded under two names, close together and alike. Nothing is
+            merged without your say.
+          </span>
+        </span>
+      </button>
+    )
+  }
+
+  return (
+    <div className="rounded-xl bg-slate-veil/60 p-3">
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 flex-1 text-sm font-medium">
+          {pairs.length === 0
+            ? 'No duplicates found'
+            : `${pairs.length} possible ${pairs.length === 1 ? 'duplicate' : 'duplicates'}`}
+        </p>
+        <button
+          onClick={() => setOpen(false)}
+          aria-label="Close duplicate review"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-dim active:bg-raise"
+        >
+          <IconX size={17} />
+        </button>
+      </div>
+
+      {pairs.length === 0 && (
+        <p className="mt-1 text-[12px] leading-relaxed text-ink-faint">
+          Every place in the diary is either far enough apart or named differently enough to be
+          its own entry.
+        </p>
+      )}
+
+      <ul className="mt-2 space-y-2">
+        {pairs.map((pair) => (
+          <li key={pair.drop.id} className="rounded-lg bg-raise p-2.5">
+            <p className="text-[11px] tracking-wide text-ink-faint uppercase">{pair.reason}</p>
+            <p className="mt-1 text-[13px]">
+              <span className="font-semibold">{pair.keep.name}</span>
+              <span className="text-ink-faint">
+                {' '}
+                · keeps {pair.keepVisits} {pair.keepVisits === 1 ? 'entry' : 'entries'}
+              </span>
+            </p>
+            <p className="text-[13px] text-ink-dim">
+              absorbs <span className="font-medium">{pair.drop.name}</span>
+              <span className="text-ink-faint">
+                {' '}
+                · {pair.dropVisits} {pair.dropVisits === 1 ? 'entry' : 'entries'} moved
+              </span>
+            </p>
+            <div className="mt-2 flex gap-2">
+              <button
+                onClick={() =>
+                  setIgnored((prev) => new Set(prev).add(pair.drop.id))
+                }
+                disabled={busy !== null}
+                className="rounded-lg px-2.5 py-1.5 text-[12px] text-ink-dim active:bg-raise-strong disabled:opacity-40"
+              >
+                Different places
+              </button>
+              <button
+                onClick={() => merge(pair.keep.id, pair.drop.id, pair.keep.name)}
+                disabled={busy !== null}
+                className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-void disabled:opacity-40"
+              >
+                {busy === pair.drop.id && <IconSpin size={13} />}
+                Merge
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }

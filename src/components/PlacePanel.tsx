@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { AtlasPlace, AtlasTrip, AtlasVisit } from '@shared/types'
 import type { AtlasIndex, HomeCity } from '@/lib/atlas'
 import { formatVisitRange, homeCity, wishesNear } from '@/lib/atlas'
 import { flagEmoji, formatKm, haversineKm } from '@/lib/geo'
-import { api } from '@/lib/api'
+import { ApiError, api } from '@/lib/api'
 import {
   IconBookmark,
   IconCheck,
@@ -14,7 +14,9 @@ import {
   IconPlus,
   IconStar,
   IconSuitcase,
+  IconSpinner,
   IconTrash,
+  IconUpload,
   IconX,
 } from '@/components/icons'
 import type { SelectedFeature } from './MapGlobe'
@@ -207,6 +209,53 @@ function SpotDetail({
   const [photo, setPhoto] = useState(place.photoUrl)
   const [attribution, setAttribution] = useState(place.photoAttribution)
   const [photoFailed, setPhotoFailed] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  /**
+   * Puts your own photo on a place.
+   *
+   * Optimistic: the local preview swaps to the chosen file immediately via an
+   * object URL, because on a phone an 8MB upload takes long enough that a panel
+   * which does not visibly react reads as broken.
+   */
+  const onPickFile = useCallback(
+    async (file: File | null) => {
+      if (!file) return
+      setUploadError(null)
+      setUploading(true)
+      const preview = URL.createObjectURL(file)
+      setPhoto(preview)
+      setPhotoFailed(false)
+      setAttribution(null)
+      try {
+        const result = await api.uploadPhoto(place.id, file)
+        setPhoto(result.photoUrl)
+      } catch (err) {
+        setPhoto(place.photoUrl)
+        setUploadError(err instanceof ApiError ? err.message : 'That upload did not work.')
+      } finally {
+        URL.revokeObjectURL(preview)
+        setUploading(false)
+      }
+    },
+    [place.id, place.photoUrl],
+  )
+
+  const onRemovePhoto = useCallback(async () => {
+    setUploadError(null)
+    setUploading(true)
+    try {
+      await api.removePhoto(place.id)
+      setPhoto(null)
+      setAttribution(null)
+    } catch (err) {
+      setUploadError(err instanceof ApiError ? err.message : 'Could not remove that photo.')
+    } finally {
+      setUploading(false)
+    }
+  }, [place.id])
 
   // Resolve a photo the first time a place is opened, then it is cached
   // server-side forever. Only the URL is ever stored — never the image itself.
@@ -260,6 +309,57 @@ function SpotDetail({
           <div className="grid h-full w-full place-items-center bg-gradient-to-br from-slate-veil to-deep text-4xl">
             {flagEmoji(place.countryCode)}
           </div>
+        )}
+
+        {/* --- your own photo ---
+            Wikimedia can find the Taj Mahal and will never find the picture you
+            took of it. This is the only photo path that stores bytes rather than
+            a URL, which is why it is the one that makes a place *yours*. */}
+        {editable && (
+          <div className="absolute right-2 bottom-2 flex items-center gap-1.5">
+            {photo && !photoFailed && (
+              <button
+                onClick={onRemovePhoto}
+                disabled={uploading}
+                aria-label="Remove this photo"
+                title="Remove this photo"
+                className="glass grid h-9 w-9 place-items-center rounded-lg text-ink-dim active:scale-95 disabled:opacity-50"
+              >
+                <IconTrash size={16} />
+              </button>
+            )}
+            <button
+              onClick={() => fileRef.current?.click()}
+              disabled={uploading}
+              aria-label={photo ? 'Replace this photo' : 'Add your own photo'}
+              title={photo ? 'Replace this photo' : 'Add your own photo'}
+              className="glass flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium active:scale-95 disabled:opacity-50"
+            >
+              {uploading ? <IconSpinner size={15} /> : <IconUpload size={15} />}
+              {uploading ? 'Uploading…' : photo ? 'Replace' : 'Add photo'}
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null
+                // Cleared so choosing the same file twice still fires onChange.
+                e.target.value = ''
+                void onPickFile(file)
+              }}
+            />
+          </div>
+        )}
+
+        {uploadError && (
+          <p
+            role="alert"
+            className="absolute inset-x-2 bottom-2 rounded-lg bg-rose/90 px-2.5 py-1.5 text-[12px] text-white"
+          >
+            {uploadError}
+          </p>
         )}
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-deep to-transparent p-4 pt-10">
           <h2 className="text-xl leading-tight font-semibold">{place.name}</h2>

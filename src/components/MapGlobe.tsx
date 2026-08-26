@@ -53,6 +53,12 @@ const WATER_BLUE: Record<MapTheme, unknown> = {
   dark: ['interpolate', ['linear'], ['zoom'], 0, '#0d2a44', 3, '#12385a', 6, '#14415f', 11, '#173f57'],
 }
 
+/** What the globe looks like before, or without, any tiles. See `tintBasemap`. */
+const EMPTY_SPHERE: Record<MapTheme, string> = {
+  light: '#5b93c4',
+  dark: '#0d2a44',
+}
+
 /** Rivers and canals, which are separate line layers from the sea fill. */
 const WATERWAY: Record<MapTheme, string> = {
   light: '#7fb3d5',
@@ -81,6 +87,22 @@ const TERRAIN_RASTER: Record<MapTheme, unknown> = {
  * and because the two themes are different styles with different layer sets.
  */
 function tintBasemap(map: maplibregl.Map, theme: MapTheme) {
+  /**
+   * The colour the sphere is when it has no tiles.
+   *
+   * The `background` layer is not data-driven: it paints whether or not a single
+   * vector tile arrived. Liberty's own background is near-white, which is exactly
+   * the "white sphere with my pins on it" you get when the tile CDN is unreachable
+   * — the map was not broken, it was empty, but it did not look empty.
+   *
+   * Painting it the deep-ocean blue means a tile-less globe degrades into an
+   * unlabelled blue planet carrying your places. Still wrong, but legibly wrong,
+   * and it costs nothing when the tiles do arrive because land covers it.
+   */
+  if (map.getLayer('background')) {
+    map.setPaintProperty('background', 'background-color', EMPTY_SPHERE[theme])
+  }
+
   if (map.getLayer('water')) {
     map.setPaintProperty('water', 'fill-color', WATER_BLUE[theme] as string)
   }

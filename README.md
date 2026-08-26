@@ -48,6 +48,7 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 | 🔎 **Search** | One box for your own places *and* somewhere new — `⌘K` or `/`, Enter to open |
 | 🏷️ **Tag filter** | Show only `#beach` — the pins, the arcs and the timeline all narrow with it |
 | ☑️ **Bulk edit** | An entries page: filter, tick, and retag, redate, regroup or delete the lot in one go |
+| 🔗 **Duplicate finder** | The same doorway recorded twice, found and merged — nothing merges without your say |
 | 🧭 **Tap a line** | Highlights that leg and names both ends, so you can jump to either |
 | 🗺️ **Tap a flag** | Every city in that country as photo tiles; tap a continent for what is still unvisited |
 | 🤖 **Automatic tags** | `historic`, `garden`, `railway` — read from what OpenStreetMap already knows. Free, no API key |
@@ -57,7 +58,7 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 | 📏 **Distance from home** | Every trip measured from where you live, not from wherever you happened to be last |
 | ↩️ **Undoable deletes** | Deleting an entry hides it and offers Undo for five seconds instead of asking first |
 | 🛂 **Passport** | Countries, cities, kilometres travelled, % of the world, flags collected, "on this day" |
-| 📷 **Photos** | Found automatically from Wikimedia, or paste your own link. No image files are ever stored |
+| 📷 **Your own photos** | Upload the picture you actually took — held in Netlify Blobs, free, no card. Or let Wikimedia find one, or paste a link |
 | 📥 **Takeout import** | Backfill years of travel from your Google Photos location metadata |
 | 📱 **Mobile-first** | Built and tested for iPhone Safari; installs to the home screen and opens instantly |
 | 🔒 **Private** | The whole thing sits behind one passcode, reads included |
@@ -562,18 +563,22 @@ src/
                 PassportPages, PlaceSearch, Settings, TagFilter, ThemeToggle,
                 Toast, icons
   lib/          atlas (GeoJSON + tier aggregation)  geo (haversine, bowed arcs)
+                duplicates (near-identical place detection)
                 layers (MapLibre specs, per theme)  viewport (iOS gestures, DPR)
                 csv (parser + fuzzy dates)  grouping (20-day trips + palette)
                 osmTags (auto-tagging)  access (read-only mode)  continents
                 search  tags  trips  theme  notify  api  takeout  pwa
-  routes/       Globe  Passport  YearReview
+  routes/       Globe  Passport  Entries  YearReview
   hooks/        useAtlas  useIsDesktop  useTheme
 
 netlify/
-  functions/    atlas auth visits trips wishlist pins geocode photo export
+  functions/    atlas auth visits trips wishlist pins places/merge geocode
+                photo photo/upload photo/file export
                 import import-takeout import-bulk
   lib/          db auth http env places photos geocode rateLimit validate ids
                 (server-only — never imported from src/)
+
+src/lib/__tests__/  the unit suite (geo, csv, grouping, atlas, osmTags, duplicates)
 
 db/             schema.ts  migrations/  migrate.ts  seed.ts
 scripts/        check-bundle-secrets.mjs  check-csp.mjs  generate-icons.mjs
@@ -616,7 +621,8 @@ runs `scripts/check-csp.mjs`, which fails if the strict policy is missing from
 | Command | What it does |
 |---|---|
 | `npm run dev` | App + API together on :8888 |
-| `npm run build` | Type-check, build, and run the secret-leak guard |
+| `npm test` | The unit suite — 135 tests over the pure logic |
+| `npm run build` | Tests, type-check, build, and the secret-leak and CSP guards |
 | `npm run typecheck` | Types only |
 | `npm run db:generate` | Create a migration after editing `db/schema.ts` |
 | `npm run db:migrate` | Apply migrations to Turso |
