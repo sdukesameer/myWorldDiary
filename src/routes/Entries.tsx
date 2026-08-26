@@ -6,6 +6,8 @@ import { formatVisitDate } from '@/lib/atlas'
 import { flagEmoji } from '@/lib/geo'
 import { UnauthorizedError, api } from '@/lib/api'
 import LoginDialog from '@/components/LoginDialog'
+import TagsInput from '@/components/TagsInput'
+import { parseTags } from '@/lib/tags'
 import { READ_ONLY_MESSAGE, canEdit } from '@/lib/access'
 import type { Access } from '@/lib/access'
 import {
@@ -312,10 +314,7 @@ export default function EntriesRoute({ onLocked, access, onSignedIn }: EntriesRo
               onKeyDown={(e) => {
                 if (e.key !== 'Enter') return
                 e.preventDefault()
-                const tags = e.currentTarget.value
-                  .split(/[,;|]/)
-                  .map((t) => t.trim().toLowerCase())
-                  .filter(Boolean)
+                const tags = parseTags(e.currentTarget.value)
                 if (tags.length) applyToSelected({ tags })
                 e.currentTarget.value = ''
               }}
@@ -390,16 +389,9 @@ export default function EntriesRoute({ onLocked, access, onSignedIn }: EntriesRo
                           </option>
                         ))}
                       </select>
-                      <input
-                        value={(edit?.tags ?? visit.tags).join(', ')}
-                        onChange={(e) =>
-                          editOne(visit.id, {
-                            tags: e.target.value
-                              .split(/[,;|]/)
-                              .map((t) => t.trim().toLowerCase())
-                              .filter(Boolean),
-                          })
-                        }
+                      <TagsInput
+                        tags={edit?.tags ?? visit.tags}
+                        onChange={(tags) => editOne(visit.id, { tags })}
                         placeholder="tags"
                         aria-label={`Tags for ${visit.place.name}`}
                         className="field field-sm w-40 shrink-0 text-[12px]"

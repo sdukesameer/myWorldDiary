@@ -14,6 +14,25 @@
  * "amazing" describes a mood that will not group anything.
  */
 
+/**
+ * Turns a typed string into a tag list.
+ *
+ * The one definition of what a comma-separated tag box means, shared by the add
+ * form, the importer and the entries page — three places that previously each had
+ * their own copy of this expression and could have drifted apart.
+ *
+ * Lower-cased so "Food" and "food" are the same tag, and de-duplicated so typing
+ * one twice does not store it twice.
+ */
+export function parseTags(input: string): string[] {
+  const seen = new Set<string>()
+  for (const raw of input.split(/[,;|]/)) {
+    const tag = raw.trim().toLowerCase()
+    if (tag) seen.add(tag)
+  }
+  return [...seen]
+}
+
 export const RECOMMENDED_TAGS = [
   // Why you went
   'holiday',
