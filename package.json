@@ -21,7 +21,7 @@
     "@libsql/client": "^0.15.15",
     "@netlify/blobs": "^10.7.13",
     "@tanstack/react-query": "^5.90.2",
-    "drizzle-orm": "^0.44.6",
+    "drizzle-orm": "^0.45.2",
     "jose": "^6.1.0",
     "maplibre-gl": "^5.9.0",
     "react": "^19.2.0",
@@ -29,7 +29,7 @@
     "react-router-dom": "^7.9.3"
   },
   "devDependencies": {
-    "@netlify/functions": "^4.2.11",
+    "@netlify/functions": "^6.0.0",
     "@tailwindcss/vite": "^4.1.14",
     "@types/node": "^24.6.2",
     "@types/react": "^19.2.0",
@@ -37,7 +37,7 @@
     "@vitejs/plugin-react": "^5.0.4",
     "dotenv": "^17.2.3",
     "drizzle-kit": "^0.31.10",
-    "netlify-cli": "^23.9.1",
+    "netlify-cli": "^27.4.0",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",
