@@ -856,9 +856,11 @@ export default function PlaceForm({
               Only the link is stored, never the image — so photos cost no storage. Leave it blank
               and one is found for you from Wikimedia.
             </p>
-            {photoUrl && (
+            {/* Preview only https links and this app's own photo paths, the same rule
+                the server applies when it stores them. */}
+            {/^(https:\/\/|\/(photos\/|api\/photo\/file\?))/i.test(photoUrl.trim()) && (
               <img
-                src={photoUrl}
+                src={photoUrl.trim()}
                 alt=""
                 className="mt-2 h-28 w-full rounded-xl object-cover"
                 onError={(e) => {

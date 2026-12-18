@@ -62,7 +62,14 @@ async function wikiFetch(url: string, attempt = 0): Promise<any> {
 
 function stripHtml(html: string | undefined): string | null {
   if (!html) return null
-  const text = html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()
+  // Repeat until nothing changes: one pass over "<scr<script>ipt>" leaves "<script>".
+  // Then drop any lone angle brackets, so the result can never read as markup.
+  let text = html
+  for (let prev = ''; prev !== text; ) {
+    prev = text
+    text = text.replace(/<[^>]*>/g, '')
+  }
+  text = text.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim()
   return text || null
 }
 

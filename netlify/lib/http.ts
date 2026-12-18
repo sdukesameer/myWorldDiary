@@ -53,11 +53,10 @@ export function handler(
 
 /** Best-effort client IP, used only for rate-limit bucketing. */
 export function clientIp(req: Request): string {
-  const forwarded = req.headers.get('x-nf-client-connection-ip')
-  if (forwarded) return forwarded
-  const xff = req.headers.get('x-forwarded-for')
-  if (xff) return xff.split(',')[0]!.trim()
-  return 'unknown'
+  // Only the address Netlify itself sets. X-Forwarded-For is never read: a client can
+  // write anything there, and a fresh fake address per request would dodge the per-IP
+  // login lockout.
+  return req.headers.get('x-nf-client-connection-ip') || 'unknown'
 }
 
 export async function readJson<T>(req: Request): Promise<T | null> {
