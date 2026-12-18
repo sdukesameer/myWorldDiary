@@ -89,6 +89,9 @@ export default handler(async (req: Request) => {
   if (!name || !Number.isFinite(lat) || !Number.isFinite(lng)) {
     return fail(422, 'invalid_input', 'Provide ?placeId= or ?name=&lat=&lng=')
   }
+  if (name.length > 200 || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return fail(422, 'invalid_input', 'name, lat or lng is out of range')
+  }
 
   return json(await findPhoto(name, lat, lng))
 })

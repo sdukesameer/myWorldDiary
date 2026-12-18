@@ -57,6 +57,8 @@ export default handler(async (req: Request) => {
   const q = url.searchParams.get('q')?.trim()
   if (!q) return fail(422, 'invalid_input', 'Provide ?q= or ?lat=&lng=')
   if (q.length < 2) return json({ results: [] })
+  // No real place name is this long; refuse rather than relay it upstream.
+  if (q.length > 200) return fail(422, 'invalid_input', 'Search text is too long (max 200)')
 
   // `?in=IN,AE,SG` — the countries already in the diary, used as a ranking
   // tiebreak. Capped and shape-checked because it arrives from the client.

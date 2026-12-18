@@ -30,7 +30,21 @@ export function safeEqual(a: string, b: string): boolean {
   return diff === 0
 }
 
-export async function createSessionCookie(): Promise<string> {
+/**
+ * Secure whenever the request itself arrived over HTTPS, not only when the
+ * environment says "production": deploy previews and branch deploys are HTTPS
+ * too, and a session cookie there must never be sent over plain HTTP.
+ */
+function isSecureRequest(req: Request): boolean {
+  if (env.isProduction) return true
+  try {
+    return new URL(req.url).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+export async function createSessionCookie(req: Request): Promise<string> {
   const maxAgeSeconds = env.sessionTtlDays * 24 * 60 * 60
   const token = await new SignJWT({ role: 'owner' })
     .setProtectedHeader({ alg: 'HS256' })
@@ -49,13 +63,13 @@ export async function createSessionCookie(): Promise<string> {
     'SameSite=Strict',
     `Max-Age=${maxAgeSeconds}`,
   ]
-  if (env.isProduction) parts.push('Secure')
+  if (isSecureRequest(req)) parts.push('Secure')
   return parts.join('; ')
 }
 
-export function clearSessionCookie(): string {
+export function clearSessionCookie(req: Request): string {
   const parts = [`${COOKIE_NAME}=`, 'Path=/', 'HttpOnly', 'SameSite=Strict', 'Max-Age=0']
-  if (env.isProduction) parts.push('Secure')
+  if (isSecureRequest(req)) parts.push('Secure')
   return parts.join('; ')
 }
 
@@ -73,10 +87,13 @@ function readCookie(req: Request, name: string): string | null {
 }
 
 export async function isAuthenticated(req: Request): Promise<boolean> {
-  const token = readCookie(req, COOKIE_NAME)
-  if (!token) return false
   try {
-    await jwtVerify(token, secretKey(), { issuer: ISSUER })
+    // Inside the try: a malformed %-escape in the cookie makes decodeURIComponent
+    // throw, and that must read as "not signed in", not as a 500.
+    const token = readCookie(req, COOKIE_NAME)
+    if (!token) return false
+    // Pin the algorithm: only the one this app signs with is ever accepted.
+    await jwtVerify(token, secretKey(), { issuer: ISSUER, algorithms: ['HS256'] })
     return true
   } catch {
     return false

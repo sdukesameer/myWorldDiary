@@ -29,7 +29,7 @@ export const methodNotAllowed = (allowed: string[]) =>
 /**
  * Wraps a handler so an unexpected throw becomes a 500 with a logged stack
  * rather than an opaque platform error page. The message is only echoed back
- * outside production — in production it could leak table names or env details.
+ * in local dev — anywhere public it could leak table names or env details.
  */
 export function handler(
   fn: (req: Request) => Promise<Response>,
@@ -39,12 +39,13 @@ export function handler(
       return await fn(req)
     } catch (err) {
       console.error('[myWorldDiary] unhandled error', err)
-      const isProd =
-        process.env.NODE_ENV === 'production' || process.env.CONTEXT === 'production'
+      // Echoed only under `netlify dev`. Deploy previews and branch deploys are
+      // public URLs on the same database, so they get the production behaviour.
+      const isLocalDev = process.env.NETLIFY_DEV === 'true'
       return fail(
         500,
         'internal_error',
-        isProd ? undefined : err instanceof Error ? err.message : String(err),
+        isLocalDev ? (err instanceof Error ? err.message : String(err)) : undefined,
       )
     }
   }

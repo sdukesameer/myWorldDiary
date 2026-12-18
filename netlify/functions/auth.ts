@@ -10,6 +10,8 @@ import { clientIp, fail, handler, json, readJson, methodNotAllowed } from '../li
 import { rateLimit, resetRateLimit } from '../lib/rateLimit.ts'
 
 const LOGIN_BUCKET = 'login'
+/** Login attempts per hour from all IPs together. */
+const GLOBAL_LOGIN_LIMIT = 30
 
 async function login(req: Request): Promise<Response> {
   const ip = clientIp(req)
@@ -37,6 +39,26 @@ async function login(req: Request): Promise<Response> {
     )
   }
 
+  /**
+   * A ceiling across every IP as well. The per-IP lockout above does nothing
+   * against guesses spread over many addresses (a botnet, rotating proxies), so
+   * all attempts together are capped too. The cost is that a flood can stop the
+   * owner *signing in* for up to an hour — an existing session keeps working —
+   * which is the right trade for a private diary.
+   */
+  const everyone = await rateLimit({
+    bucket: LOGIN_BUCKET,
+    key: '*',
+    limit: GLOBAL_LOGIN_LIMIT,
+    windowSeconds: 60 * 60,
+  })
+  if (!everyone.allowed) {
+    return json(
+      { error: 'too_many_attempts', retryAfter: everyone.retryAfter },
+      { status: 429, headers: { 'Retry-After': String(everyone.retryAfter) } },
+    )
+  }
+
   const body = await readJson<{ passcode?: unknown }>(req)
   const passcode = typeof body?.passcode === 'string' ? body.passcode : ''
 
@@ -49,7 +71,7 @@ async function login(req: Request): Promise<Response> {
 
   return json(
     { authenticated: true },
-    { headers: { 'Set-Cookie': await createSessionCookie() } },
+    { headers: { 'Set-Cookie': await createSessionCookie(req) } },
   )
 }
 
@@ -68,7 +90,7 @@ export default handler(async (req: Request) => {
 
   if (pathname.endsWith('/logout')) {
     if (req.method !== 'POST') return methodNotAllowed(['POST'])
-    return json({ authenticated: false }, { headers: { 'Set-Cookie': clearSessionCookie() } })
+    return json({ authenticated: false }, { headers: { 'Set-Cookie': clearSessionCookie(req) } })
   }
 
   if (req.method !== 'POST') return methodNotAllowed(['POST'])

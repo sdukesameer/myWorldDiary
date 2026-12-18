@@ -25,6 +25,22 @@ interface BackupFile {
 const SUPPORTED_VERSIONS = [1, 2, 3]
 
 /**
+ * Where a restored photo URL may point: the same rule the entry form enforces
+ * (https:// or /photos/), plus this app's own upload route. A backup is a file
+ * from disk, so it is treated like any other input — a hand-edited one must not
+ * be able to plant a javascript:, data: or http: URL the form would refuse.
+ */
+const SAFE_PHOTO_URL = /^(https:\/\/|\/photos\/|\/api\/photo\/file\?key=)/
+
+function safePhoto<T extends { photoUrl?: string | null; photoSource?: string | null }>(row: T): T {
+  if (row.photoUrl == null) return row
+  if (typeof row.photoUrl === 'string' && row.photoUrl.length <= 2000 && SAFE_PHOTO_URL.test(row.photoUrl)) {
+    return row
+  }
+  return { ...row, photoUrl: null, photoSource: null }
+}
+
+/**
  * Restores a backup produced by GET /api/export.
  *
  * Rows keep their original ids and are inserted with onConflictDoNothing, so
@@ -67,7 +83,7 @@ export default handler(async (req: Request) => {
   for (const place of body.places ?? []) {
     if (!place?.id || !place.name) continue
     if (!Number.isFinite(place.lat) || !Number.isFinite(place.lng)) continue
-    await db.insert(schema.places).values(place).onConflictDoNothing()
+    await db.insert(schema.places).values(safePhoto(place)).onConflictDoNothing()
     places++
   }
 

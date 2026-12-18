@@ -1,7 +1,7 @@
 import type { Config } from '@netlify/functions'
 import { asc } from 'drizzle-orm'
 import type { AtlasPayload } from '../../shared/types.ts'
-import { requireReadAccess } from '../lib/auth.ts'
+import { isAuthenticated, requireReadAccess } from '../lib/auth.ts'
 import { getDb, schema } from '../lib/db.ts'
 import { handler, json, methodNotAllowed } from '../lib/http.ts'
 
@@ -21,6 +21,11 @@ export default handler(async (req: Request) => {
   const denied = await requireReadAccess(req)
   if (denied) return denied
 
+  // A visitor in PUBLIC_READ mode sees the diary but not your named pins: those
+  // are home, the office — exact coordinates of where you live and work, which a
+  // published travel map has no reason to hand to strangers.
+  const isOwner = await isAuthenticated(req)
+
   const db = getDb()
 
   const [places, visits, trips, wishes, pins] = await Promise.all([
@@ -28,7 +33,7 @@ export default handler(async (req: Request) => {
     db.select().from(schema.visits).orderBy(asc(schema.visits.visitedOn)),
     db.select().from(schema.trips).orderBy(asc(schema.trips.startDate)),
     db.select().from(schema.wishlist),
-    db.select().from(schema.pins),
+    isOwner ? db.select().from(schema.pins) : Promise.resolve([]),
   ])
 
   const payload: AtlasPayload = {

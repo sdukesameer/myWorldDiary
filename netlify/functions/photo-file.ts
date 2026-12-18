@@ -52,6 +52,11 @@ export default handler(async (req: Request) => {
       // response is behind a session cookie and must not land in a shared cache.
       'Cache-Control': 'private, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff',
+      // Defence in depth behind the magic-byte check in photo-upload: even if
+      // something that is not an image were ever stored, opening this URL
+      // directly runs no script and can reach nothing on this origin.
+      'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+      'Content-Disposition': 'inline',
     },
   })
 })

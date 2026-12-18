@@ -18,6 +18,29 @@ function required(name: string): string {
   return value
 }
 
+/**
+ * The values in .env.example are public — they are in the repository. A
+ * deployment still running on one of them is not protected by anything, so it is
+ * refused outright rather than silently accepted.
+ */
+const PLACEHOLDER = /^(change-me|your-|xxx|placeholder|todo)/i
+
+/**
+ * Like `required`, but also rejects the example value and anything too short to
+ * be a secret. Throws, so a misconfigured deploy fails closed (every gated
+ * request is a 500) instead of signing sessions with a guessable key.
+ */
+function requiredSecret(name: string, minLength: number): string {
+  const value = required(name)
+  if (PLACEHOLDER.test(value) || value.length < minLength) {
+    throw new Error(
+      `Environment variable ${name} is a placeholder or shorter than ${minLength} characters. ` +
+        `Set a real value — see .env.example.`,
+    )
+  }
+  return value
+}
+
 export const env = {
   get databaseUrl() {
     return required('TURSO_DATABASE_URL')
@@ -27,10 +50,12 @@ export const env = {
     return process.env.TURSO_AUTH_TOKEN
   },
   get adminPasscode() {
-    return required('ADMIN_PASSCODE')
+    return requiredSecret('ADMIN_PASSCODE', 1)
   },
   get sessionSecret() {
-    return required('SESSION_SECRET')
+    // HS256 is only as strong as its key: a short one can be brute-forced
+    // offline from any single session cookie, after which sessions can be forged.
+    return requiredSecret('SESSION_SECRET', 16)
   },
   get sessionTtlDays() {
     const raw = Number(process.env.SESSION_TTL_DAYS ?? 30)
