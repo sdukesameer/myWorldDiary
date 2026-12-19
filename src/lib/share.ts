@@ -38,7 +38,15 @@ function fromUrl(raw: string): { name?: string; coordinate?: { lat: number; lng:
   const out: { name?: string; coordinate?: { lat: number; lng: number } } = {}
 
   const place = u.pathname.match(/\/maps\/place\/([^/]+)/)
-  if (place) out.name = decodeURIComponent(place[1]!.replace(/\+/g, ' '))
+  if (place) {
+    const raw = place[1]!.replace(/\+/g, ' ')
+    try {
+      out.name = decodeURIComponent(raw)
+    } catch {
+      // A malformed %-escape must not crash the app; the raw text is still useful.
+      out.name = raw
+    }
+  }
 
   const q = u.searchParams.get('q') ?? u.searchParams.get('query') ?? u.searchParams.get('address')
   if (!out.name && q) {

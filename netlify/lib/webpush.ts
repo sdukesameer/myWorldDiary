@@ -150,9 +150,11 @@ export function encryptPayload(
  * at any URL (an internal address, a third party) and have the scheduled
  * function call it every hour. Every browser that can receive these uses one of
  * the four below: Chrome and everything built on it (FCM), Firefox, Edge on
- * Windows, and Safari.
+ * Windows, and Safari. Pinned to the push hosts themselves, not the whole vendor
+ * domain, so a session cannot point the sender at, say, storage.googleapis.com.
  */
-const PUSH_HOSTS = /(^|\.)(googleapis\.com|mozilla\.com|windows\.com|apple\.com)$/i
+const PUSH_HOSTS =
+  /^(fcm\.googleapis\.com|android\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9-]+\.notify\.windows\.com|(?:[a-z0-9-]+\.)*push\.apple\.com)$/i
 
 export function isPushEndpoint(endpoint: unknown): endpoint is string {
   if (typeof endpoint !== 'string' || endpoint.length > 1024) return false
@@ -202,9 +204,16 @@ export async function sendPush(
   if (!isPushEndpoint(sub.endpoint)) {
     return { ok: false, status: 0, gone: true, reason: 'not a push service' }
   }
+  let body: Buffer
+  try {
+    body = encryptPayload(JSON.stringify(payload), sub)
+  } catch (err) {
+    // Keys that cannot be encrypted to (not a point on the curve) will never
+    // work: report the subscription gone so it is removed, not retried daily.
+    return { ok: false, status: 0, gone: true, reason: err instanceof Error ? err.message : String(err) }
+  }
   let res: Response
   try {
-    const body = encryptPayload(JSON.stringify(payload), sub)
     res = await fetch(sub.endpoint, {
       method: 'POST',
       // Never follow a redirect: the allowlist above vouches for the host we
@@ -218,7 +227,7 @@ export async function sendPush(
         Authorization: vapidHeader(sub.endpoint, vapid),
       },
       body: new Uint8Array(body),
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(5_000),
     })
   } catch (err) {
     return { ok: false, status: 0, gone: false, reason: err instanceof Error ? err.message : String(err) }

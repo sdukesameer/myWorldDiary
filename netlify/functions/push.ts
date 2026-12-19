@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import type { Config } from '@netlify/functions'
 import { count, eq } from 'drizzle-orm'
 import { PUSH_KINDS } from '../../shared/types.ts'
@@ -33,7 +34,8 @@ function parsePrefs(body: SubscribeBody): PushPrefs {
   const kinds = Array.isArray(body.kinds)
     ? [...new Set(body.kinds.filter((k): k is PushKind => PUSH_KINDS.includes(k as PushKind)))]
     : (['onThisDay'] as PushKind[])
-  return { timezone, notifyHour, kinds, discreet: body.discreet === true }
+  // Discreet unless explicitly turned off: a lock screen is readable by anyone.
+  return { timezone, notifyHour, kinds, discreet: body.discreet !== false }
 }
 
 async function subscribe(req: Request): Promise<Response> {
@@ -78,6 +80,11 @@ async function subscribe(req: Request): Promise<Response> {
     .onConflictDoUpdate({ target: schema.pushSubscriptions.endpoint, set: values })
 
   return json({ subscribed: true, prefs })
+}
+
+/** A short, stable handle for a device, so the endpoint URL never leaves the server. */
+function deviceId(endpoint: string): string {
+  return crypto.createHash('sha256').update(endpoint).digest('base64url').slice(0, 16)
 }
 
 export default handler(async (req: Request) => {
@@ -132,6 +139,48 @@ export default handler(async (req: Request) => {
       return json({ subscribed: true, prefs })
     }
 
+    /** Every device with notifications on — so a lost one can be switched off from another. */
+    case 'devices': {
+      if (req.method !== 'POST') return methodNotAllowed(['POST'])
+      const body = await readJson<{ endpoint?: unknown }>(req)
+      const rows = await db.select().from(schema.pushSubscriptions)
+      return json({
+        devices: rows
+          .sort((a, b) => b.updatedAt - a.updatedAt)
+          .map((r) => ({
+            id: deviceId(r.endpoint),
+            label: r.label,
+            createdAt: r.createdAt,
+            lastSeenAt: r.updatedAt,
+            current: r.endpoint === body?.endpoint,
+          })),
+      })
+    }
+
+    /** Switches notifications off for one device by id, or for all of them. */
+    case 'revoke': {
+      if (req.method !== 'POST') return methodNotAllowed(['POST'])
+      const body = await readJson<{ id?: unknown; all?: unknown }>(req)
+      const rows = await db.select({ endpoint: schema.pushSubscriptions.endpoint }).from(schema.pushSubscriptions)
+      const targets = body?.all === true ? rows : rows.filter((r) => deviceId(r.endpoint) === body?.id)
+      for (const t of targets) {
+        await db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.endpoint, t.endpoint))
+      }
+      return json({ revoked: targets.length })
+    }
+
+    /** "This device is still in use" — keeps it inside the sender's freshness window. */
+    case 'touch': {
+      if (req.method !== 'POST') return methodNotAllowed(['POST'])
+      const body = await readJson<{ endpoint?: unknown }>(req)
+      if (typeof body?.endpoint !== 'string') return fail(422, 'invalid_input')
+      await db
+        .update(schema.pushSubscriptions)
+        .set({ updatedAt: Math.floor(Date.now() / 1000) })
+        .where(eq(schema.pushSubscriptions.endpoint, body.endpoint))
+      return json({ ok: true })
+    }
+
     /** A sample notification to this one device, to prove the pipe works. */
     case 'test': {
       if (req.method !== 'POST') return methodNotAllowed(['POST'])
@@ -164,5 +213,14 @@ export default handler(async (req: Request) => {
 })
 
 export const config: Config = {
-  path: ['/api/push', '/api/push/subscribe', '/api/push/unsubscribe', '/api/push/device', '/api/push/test'],
+  path: [
+    '/api/push',
+    '/api/push/subscribe',
+    '/api/push/unsubscribe',
+    '/api/push/device',
+    '/api/push/devices',
+    '/api/push/revoke',
+    '/api/push/touch',
+    '/api/push/test',
+  ],
 }

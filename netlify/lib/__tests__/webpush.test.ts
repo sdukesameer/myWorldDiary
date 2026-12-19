@@ -112,6 +112,9 @@ describe('isPushEndpoint', () => {
     'https://user:pw@fcm.googleapis.com/x', // credentials
     'https://fcm.googleapis.com:8443/x', // odd port
     'https://169.254.169.254/latest/meta-data',
+    'https://storage.googleapis.com/bucket/x', // a Google API, but not push
+    'https://www.apple.com/x', // Apple, but not push
+    'https://fcm.googleapis.com./x', // trailing dot
     'https://localhost/x',
     'javascript:alert(1)',
     '',
@@ -134,6 +137,18 @@ describe('validSubscriptionKeys', () => {
 })
 
 describe('sendPush', () => {
+  it('drops a subscription whose key is not a real curve point instead of retrying forever', async () => {
+    const keys = generateVapidKeys()
+    const bogus = Buffer.alloc(65, 7)
+    bogus[0] = 4
+    const r = await sendPush(
+      { endpoint: 'https://fcm.googleapis.com/fcm/send/x', p256dh: bogus.toString('base64url'), auth: b64u(crypto.randomBytes(16)) },
+      { title: 't' },
+      { ...keys, subject: 'mailto:a@b.c' },
+    )
+    expect(r).toMatchObject({ ok: false, gone: true })
+  })
+
   it('never calls an endpoint outside the allowlist, and marks it gone', async () => {
     const keys = generateVapidKeys()
     const r = await sendPush(

@@ -5,7 +5,7 @@ CREATE TABLE `push_subscriptions` (
 	`timezone` text DEFAULT 'UTC' NOT NULL,
 	`notify_hour` integer DEFAULT 9 NOT NULL,
 	`kinds` text DEFAULT '["onThisDay"]' NOT NULL,
-	`discreet` integer DEFAULT false NOT NULL,
+	`discreet` integer DEFAULT true NOT NULL,
 	`last_sent_on` text,
 	`label` text,
 	`created_at` integer DEFAULT (unixepoch()) NOT NULL,

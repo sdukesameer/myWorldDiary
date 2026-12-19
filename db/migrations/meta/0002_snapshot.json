@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "4757dc9c-3f6f-412f-9a69-16f4b2ed2165",
+  "id": "1e8c1f28-ba97-468c-aa98-7e9b1537591c",
   "prevId": "50e64070-3482-4160-aa7a-968dea280699",
   "tables": {
     "pins": {
@@ -321,7 +321,7 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
-          "default": false
+          "default": true
         },
         "last_sent_on": {
           "name": "last_sent_on",

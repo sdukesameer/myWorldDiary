@@ -7,7 +7,7 @@ import GlobeRoute from '@/routes/Globe'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { clearCachedDiary } from '@/lib/pwa'
-import { forgetDevice } from '@/lib/push'
+import { forgetDevice, touchDevice } from '@/lib/push'
 import { sharedPlace } from '@/lib/share'
 import { useTheme } from '@/hooks/useTheme'
 import { IconSpinner } from '@/components/icons'
@@ -93,6 +93,10 @@ export default function App() {
    * behind a gate. The cached copy is cleared either way.
    */
   const onLocked = useCallback(() => {
+    // The session is gone, so this device should stop receiving the diary too.
+    // The server call may be refused now, but dropping the browser's own
+    // subscription makes the push service report it gone on the next send.
+    void forgetDevice()
     queryClient.clear()
     clearCachedDiary()
     setAuth((prev) => (prev === 'visitor' ? 'visitor' : 'locked'))
@@ -114,6 +118,10 @@ export default function App() {
   }, [onLocked])
 
   const openSignIn = useCallback(() => setSigningIn(true), [])
+
+  useEffect(() => {
+    if (auth === 'owner') void touchDevice()
+  }, [auth])
 
   if (auth === 'checking') return <Spinner />
 

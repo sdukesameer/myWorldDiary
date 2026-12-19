@@ -223,7 +223,7 @@ export const pushSubscriptions = sqliteTable('push_subscriptions', {
   /** Which reminders this device wants; see PushKind in shared/types.ts. */
   kinds: text('kinds', { mode: 'json' }).$type<string[]>().notNull().default(['onThisDay']),
   /** Show only "a memory from today" on the lock screen, not where it was. */
-  discreet: integer('discreet', { mode: 'boolean' }).notNull().default(false),
+  discreet: integer('discreet', { mode: 'boolean' }).notNull().default(true),
   /** The device-local date the daily run last handled — never two in one day. */
   lastSentOn: text('last_sent_on'),
   label: text('label'),

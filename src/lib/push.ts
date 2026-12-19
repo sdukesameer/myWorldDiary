@@ -30,7 +30,8 @@ export const DEFAULT_PREFS: PushPrefs = {
   timezone: 'UTC',
   notifyHour: 9,
   kinds: ['onThisDay', 'monthly'],
-  discreet: false,
+  // On by default: a lock screen is readable by anyone holding the phone.
+  discreet: true,
 }
 
 export const KIND_LABELS: Record<PushKind, { title: string; detail: string }> = {
@@ -198,6 +199,39 @@ export async function disablePush(): Promise<void> {
   if (!sub) return
   await post('/api/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {})
   await sub.unsubscribe()
+}
+
+export interface PushDevice {
+  id: string
+  label: string | null
+  createdAt: number
+  lastSeenAt: number
+  current: boolean
+}
+
+/** Every device with notifications on, this one marked. */
+export async function listDevices(): Promise<PushDevice[]> {
+  const sub = await currentSubscription().catch(() => null)
+  const res = await post<{ devices: PushDevice[] }>('/api/push/devices', { endpoint: sub?.endpoint ?? null })
+  return res.devices
+}
+
+/** Switches one device off (or every device, with `'all'`) from here. */
+export async function revokeDevice(id: string | 'all'): Promise<void> {
+  await post('/api/push/revoke', id === 'all' ? { all: true } : { id })
+}
+
+/**
+ * Called when the app opens: tells the server this device is still in use, so
+ * it stays inside the sender's freshness window. Silent and best effort.
+ */
+export async function touchDevice(): Promise<void> {
+  try {
+    const sub = await currentSubscription()
+    if (sub) await post('/api/push/touch', { endpoint: sub.endpoint })
+  } catch {
+    /* ignore */
+  }
 }
 
 /** A sample notification to this device. */

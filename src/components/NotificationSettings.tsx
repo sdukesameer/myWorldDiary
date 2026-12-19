@@ -8,10 +8,12 @@ import {
   deviceTimeZone,
   disablePush,
   enablePush,
+  listDevices,
   pushStatus,
+  revokeDevice,
   sendTestPush,
 } from '@/lib/push'
-import type { PushStatus } from '@/lib/push'
+import type { PushDevice, PushStatus } from '@/lib/push'
 import {
   disableOnThisDay,
   enableOnThisDay,
@@ -246,11 +248,76 @@ export default function NotificationSettings() {
         </>
       )}
 
+      {canToggle && <DeviceList refreshKey={status} />}
+
       {message && (
         <div className="p-4">
           <Feedback {...message} />
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * Every device receiving reminders, with an off switch for each — the answer
+ * to "my phone was stolen": open the diary anywhere and turn it off from here.
+ */
+function DeviceList({ refreshKey }: { refreshKey: string }) {
+  const [devices, setDevices] = useState<PushDevice[] | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(() => {
+    listDevices()
+      .then(setDevices)
+      .catch(() => setDevices([]))
+  }, [])
+  useEffect(load, [load, refreshKey])
+
+  if (!devices?.length) return null
+
+  async function revoke(id: string | 'all') {
+    if (id === 'all' && !window.confirm('Turn notifications off on every device, including this one?')) return
+    setBusy(true)
+    try {
+      await revokeDevice(id)
+    } finally {
+      setBusy(false)
+      load()
+    }
+  }
+
+  return (
+    <div className="p-4">
+      <p className="eyebrow mb-2">Receiving reminders</p>
+      <ul className="space-y-1">
+        {devices.map((d) => (
+          <li key={d.id} className="flex items-center gap-3 rounded-xl py-1.5">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium">
+                {d.label ?? 'A device'}
+                {d.current && <span className="ml-2 text-xs font-normal text-accent">this device</span>}
+              </span>
+              <span className="block text-xs text-ink-faint">
+                Last opened {new Date(d.lastSeenAt * 1000).toLocaleDateString()}
+              </span>
+            </span>
+            {!d.current && (
+              <button className="btn btn-ghost min-h-0 px-3 py-1.5 text-xs" disabled={busy} onClick={() => revoke(d.id)}>
+                Turn off
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {devices.length > 1 && (
+        <button className="btn btn-danger mt-2 min-h-0 px-3 py-1.5 text-xs" disabled={busy} onClick={() => revoke('all')}>
+          Turn off everywhere
+        </button>
+      )}
+      <p className="mt-2 text-xs leading-relaxed text-ink-faint">
+        A device that has not opened the diary for a month stops receiving reminders until it does.
+      </p>
     </div>
   )
 }

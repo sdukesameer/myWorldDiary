@@ -35,6 +35,10 @@ describe('sharedPlace', () => {
     expect(sharedPlace({})).toBeNull()
   })
 
+  it('survives a malformed escape instead of crashing the app', () => {
+    expect(sharedPlace({ url: 'https://a/maps/place/%E0' })).toEqual({ query: '%E0' })
+  })
+
   it('caps the query length', () => {
     expect(sharedPlace({ text: 'a'.repeat(500) })!.query).toHaveLength(120)
   })
