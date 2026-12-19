@@ -17,6 +17,7 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 2. [Setup](#setup) — the part you need
 3. [Environment variables](#environment-variables)
 4. [Deploying to Netlify](#deploying-to-netlify)
+   - [Notifications](#notifications)
 5. [Testing on your phone](#testing-on-your-phone)
 6. [Importing a spreadsheet](#importing-a-spreadsheet)
 7. [Importing from Google Takeout](#importing-from-google-takeout)
@@ -52,7 +53,10 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 | 🧭 **Tap a line** | Highlights that leg and names both ends, so you can jump to either |
 | 🗺️ **Tap a flag** | Every city in that country as photo tiles; tap a continent for what is still unvisited |
 | 🤖 **Automatic tags** | `historic`, `garden`, `railway` — read from what OpenStreetMap already knows. Free, no API key |
-| 🔔 **On this day** | An opt-in reminder when today is the anniversary of somewhere you went |
+| 📖 **Journal** | The home feed: your memories newest first with photos and notes, "around this day" in past years, trips and wishlist — searchable by word, tag or year |
+| 🔔 **Real notifications** | "On this day", monthly memories and a wishlist nudge, sent to your phone at the hour you choose — even with the app closed. Per device, with a discreet lock-screen mode. Free Web Push, no app store |
+| 📲 **Install as an app** | One tap on Android/desktop, guided on iPhone. Opens full screen, long-press the icon for shortcuts (Add, Search, Passport), and share a place from Google or Apple Maps straight into Add |
+| 🧭 **One navigation** | A bottom tab bar on phones with Add in the middle; a labelled rail on tablets and desktops |
 | 📅 **Year in review** | One page per year: its arcs over a real map, countries first visited, busiest month |
 | 🏡 **Named pins** | Mark home, the office, a favourite — with your own label and icon, always shown |
 | 📏 **Distance from home** | Every trip measured from where you live, not from wherever you happened to be last |
@@ -176,6 +180,9 @@ Open <http://localhost:8888> and enter your `ADMIN_PASSCODE`.
 | `SESSION_SECRET` | ✅ | Signs the login cookie. `openssl rand -base64 48` |
 | `SESSION_TTL_DAYS` | — | How long a login lasts. Default `30` |
 | `PUBLIC_READ` | — | `true` lets anyone read the diary without the passcode. Default off — see [Sharing](#sharing-it-read-only) |
+| `VAPID_PUBLIC_KEY` | — | Turns on notifications. Generate the pair once with `npm run vapid` — see [Notifications](#notifications) |
+| `VAPID_PRIVATE_KEY` | — | The private half. Secret; never prefix with `VITE_` (the build guard checks) |
+| `VAPID_SUBJECT` | — | `mailto:you@…` or your site URL, given to the push services as a contact. Defaults to the site URL |
 
 **None of these may ever be renamed with a `VITE_` prefix.** Vite inlines every
 `VITE_*` variable into the browser bundle as a plain string, where anyone can read it
@@ -226,6 +233,30 @@ passcode, and your globe is live.
 
 Migrations run from your machine, not from the build — after any schema change, run
 `npm run db:migrate` locally against the same Turso database.
+
+---
+
+## Notifications
+
+Reminders that arrive while the app is closed — "On this day", a monthly look back,
+and a wishlist nudge — use standard Web Push. It is free and needs no app store:
+the browser vendors run the delivery services.
+
+1. Generate a key pair **once** (a new pair orphans every subscribed device):
+   ```bash
+   npm run vapid
+   ```
+2. Add both lines to Netlify's environment variables (and your `.env` for local dev).
+3. Apply the new table: `npm run db:migrate` (adds `push_subscriptions`).
+4. Redeploy. `push-daily` is a Netlify **scheduled function** and runs hourly by itself.
+5. In the app: **Settings → Reminders**, switch it on, and tap **Send a test**.
+
+Each device chooses its own hour and reminders; the server sends at that hour in the
+device's own time zone, at most once a day. **iPhone/iPad** only allow notifications
+for apps added to the Home Screen (iOS 16.4+) — Settings shows how. Locking the diary
+on a device also turns that device's notifications off, because they carry your
+places. Without VAPID keys the switch falls back to a reminder shown when you open
+the app.
 
 ---
 
@@ -454,6 +485,7 @@ change any of it:
 | Search your own places | ✅ | ✅ |
 | Look up somewhere new (geocoder) | ❌ | ✅ |
 | Add, edit or delete anything | ❌ | ✅ |
+| Turn on notifications | ❌ | ✅ |
 | Fetch photos, import, export, back up | ❌ | ✅ |
 
 The write buttons stay visible but greyed, and tapping one explains why rather than
@@ -463,7 +495,7 @@ answers `401` without a valid session cookie.
 
 ### Getting back in
 
-Tap the 🔑 in the top-right corner and enter your passcode. Three wrong tries locks
+Tap the 🔑 (the centre of the tab bar on a phone, the bottom of the rail on a computer) and enter your passcode. Three wrong tries locks
 that IP for 15 minutes, and each further three doubles the wait — 30 minutes, an
 hour, two — up to a day. The counter is in the database, so it survives restarts and
 cannot be shaken off by reloading.
@@ -475,6 +507,12 @@ To go private again, delete the variable (or set it to `false`) and redeploy.
 ## Security notes
 
 The diary is private, and the design takes that seriously.
+
+- **Notifications cannot be aimed elsewhere.** The server only ever sends to the four
+  browser push services (Google, Mozilla, Microsoft, Apple) over HTTPS on 443, never
+  follows a redirect, and payloads are end-to-end encrypted to the device. Subscribing
+  needs the passcode session, is rate limited, and is capped at 25 devices. A
+  notification can only open a page on this site.
 
 - **Everything is behind the passcode, including reads.** An unauthenticated
   `GET /api/atlas` returns 401 and leaks nothing.
