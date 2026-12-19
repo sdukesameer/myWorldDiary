@@ -15,6 +15,13 @@
       "when": 1786401248397,
       "tag": "0001_heavy_rocket_raccoon",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797696969048,
+      "tag": "0002_push_subscriptions",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import type { AtlasPlace, AtlasVisit } from '@shared/types'
 import MapGlobe from '@/components/MapGlobe'
@@ -12,7 +12,6 @@ import TimelineScrubber from '@/components/TimelineScrubber'
 import { useAtlas, ATLAS_KEY } from '@/hooks/useAtlas'
 import { useIsDesktop } from '@/hooks/useIsDesktop'
 import { UnauthorizedError, api } from '@/lib/api'
-import ThemeToggle from '@/components/ThemeToggle'
 import TagFilter from '@/components/TagFilter'
 import PlaceSearch from '@/components/PlaceSearch'
 import { filterIndex, buildGeo } from '@/lib/atlas'
@@ -21,13 +20,10 @@ import LoginDialog from '@/components/LoginDialog'
 import { READ_ONLY_MESSAGE, canEdit } from '@/lib/access'
 import type { Access } from '@/lib/access'
 import { maybeShowOnThisDay } from '@/lib/notify'
+import { useHideNav } from '@/components/Shell'
 import type { ResolvedTheme, ThemeChoice } from '@/lib/theme'
 import {
   IconCompass,
-  IconLock,
-  IconPassport,
-  IconPlus,
-  IconKey,
   IconRoute,
   IconSearch,
   IconSpinner,
@@ -54,14 +50,7 @@ interface GlobeRouteProps {
   onSignedIn: () => void
 }
 
-export default function GlobeRoute({
-  onLocked,
-  theme,
-  themeChoice,
-  onCycleTheme,
-  access,
-  onSignedIn,
-}: GlobeRouteProps) {
+export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: GlobeRouteProps) {
   const { index, geo, isLoading, error } = useAtlas()
   const isDesktop = useIsDesktop()
   const queryClient = useQueryClient()
@@ -95,6 +84,8 @@ export default function GlobeRoute({
     setMapGeneration((n) => (reason === 'context-lost' ? n + 1 : n))
   }, [])
   const [form, setForm] = useState<PlaceFormInitial | null>(null)
+  /** Text to open the search with: a place shared into the app. */
+  const [searchSeed, setSearchSeed] = useState('')
   const [tag, setTag] = useState<string | null>(null)
   /** A single year to show, instead of everything up to a cutoff. */
   const [year, setYear] = useState<number | null>(null)
@@ -114,23 +105,48 @@ export default function GlobeRoute({
 
   const editable = canEdit(access)
 
+
   /**
-   * Wraps every action that writes.
-   *
-   * A visitor keeps the button and gets told why it did nothing, which is a far
-   * better answer than a control that silently ignores them. It also means there
-   * is exactly one place where "can this person write" is decided in this route.
+   * One-shot deep links: the tab bar's Add button (?add=1), the search shortcut
+   * (?search=1), and a place shared in from another app (?add=1&q=…&lat=&lng=).
+   * Each is acted on once and then removed, so Back does not reopen it.
    */
-  const guard = useCallback(
-    (action: () => void) => () => {
-      if (!editable) {
-        setBlocked(true)
-        return
-      }
-      action()
-    },
-    [editable],
-  )
+  useEffect(() => {
+    const add = searchParams.get('add')
+    const wantsSearch = searchParams.get('search')
+    if (!add && !wantsSearch) return
+
+    const q = (searchParams.get('q') ?? '').slice(0, 120)
+    const lat = Number(searchParams.get('lat'))
+    const lng = Number(searchParams.get('lng'))
+    const hasCoord =
+      searchParams.has('lat') && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        for (const k of ['add', 'search', 'q', 'lat', 'lng', 'source']) next.delete(k)
+        return next
+      },
+      { replace: true },
+    )
+
+    if (wantsSearch) {
+      setSearchSeed('')
+      setSearching(true)
+      return
+    }
+    if (!editable) {
+      setBlocked(true)
+      return
+    }
+    setSelected(null)
+    if (hasCoord) setForm({ coordinate: { lat, lng } })
+    else if (q) {
+      setSearchSeed(q)
+      setSearching(true)
+    } else setForm({})
+  }, [searchParams, setSearchParams, editable])
 
   // A lapsed session should land on the passcode screen, not an error toast.
   useEffect(() => {
@@ -232,6 +248,9 @@ export default function GlobeRoute({
 
   const closeSheet = useCallback(() => select(null), [select])
 
+  // On a phone the place sheet covers the bottom of the screen, tab bar included.
+  useHideNav(Boolean(selected) && !isDesktop)
+
   /**
    * Opens one end of the highlighted leg.
    *
@@ -328,6 +347,7 @@ export default function GlobeRoute({
       const typing = target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
       if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !typing)) {
         e.preventDefault()
+        setSearchSeed('')
         setSearching(true)
       }
     }
@@ -453,19 +473,19 @@ export default function GlobeRoute({
         className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 p-3 pt-safe px-safe transition-[padding] duration-300"
         style={{ paddingRight: isDesktop && selected ? PANEL_WIDTH : undefined }}
       >
-        {/* Search: icon-only on a phone, icon *beside* its label once there is
-            room. `sm:flex` is load-bearing — the base class is a `grid`, and a
-            grid with two children stacks them, which put the word "Search"
-            underneath the magnifier instead of next to it. */}
         <div className="pointer-events-auto flex shrink-0 gap-2">
           <button
-            onClick={() => setSearching(true)}
+            onClick={() => {
+              setSearchSeed('')
+              setSearching(true)
+            }}
             aria-label="Search places"
-            title="Search places — ⌘K"
-            className={`${CHROME_BUTTON} text-ink-faint sm:flex sm:w-auto sm:items-center sm:justify-start sm:gap-2.5 sm:px-3.5`}
+            title="Search places — Ctrl K"
+            className={`${CHROME_BUTTON} text-ink-dim sm:flex sm:w-auto sm:items-center sm:justify-start sm:gap-2.5 sm:px-3.5`}
           >
-            <IconSearch size={24} />
+            <IconSearch size={22} />
             <span className="hidden truncate text-sm sm:inline">Search</span>
+            <kbd className="hidden rounded-md border border-line px-1.5 text-[10px] text-ink-faint lg:inline">Ctrl K</kbd>
           </button>
         </div>
 
@@ -484,29 +504,24 @@ export default function GlobeRoute({
               setTag(null)
               setYear(null)
               setTimeCutoff(null)
-              // And the camera, so this is a full return to the landing view
-              // rather than only clearing the filters you cannot see.
               setHomeSignal((n) => n + 1)
             }}
             title="Back to the whole globe"
-            className="glass pointer-events-auto min-w-0 rounded-xl px-3 py-2 text-center active:scale-[0.98] sm:px-4"
+            className="glass pointer-events-auto min-w-0 rounded-2xl px-4 py-2 text-center active:scale-[0.98]"
           >
-            <h1 className="truncate text-sm leading-tight font-semibold">My World Diary</h1>
-            {/* Outside in, the same order the globe itself resolves: countries,
-                then cities, then places, then the visits inside them.
-
-                Split across two deliberate lines rather than left to wrap. Four
-                counts do not fit on one line beside five buttons on a phone, and
-                a ragged three-line wrap breaking mid-pair ("48" / "cities") reads
-                far worse than two lines that each hold a complete thought. */}
-            <p className="text-[11px] leading-tight text-ink-faint">
+            <h1 className="font-display truncate text-[15px] leading-tight font-semibold">
+              My World <span className="text-gradient">Diary</span>
+            </h1>
+            {/* Outside in, the same order the globe itself resolves. Split across
+                two deliberate lines rather than left to wrap mid-pair. */}
+            <p className="mt-0.5 text-[11px] leading-tight text-ink-faint tabular-nums">
               <span className="block whitespace-nowrap">
-                {counts.countries} {counts.countries === 1 ? 'country' : 'countries'} ·{' '}
-                {counts.cities} {counts.cities === 1 ? 'city' : 'cities'}
-              </span>
-              <span className="block whitespace-nowrap">
-                {counts.places} {counts.places === 1 ? 'place' : 'places'} ·{' '}
-                {view.chronological.length} visits
+                <b className="font-semibold text-ink-dim">{counts.countries}</b>{' '}
+                {counts.countries === 1 ? 'country' : 'countries'} ·{' '}
+                <b className="font-semibold text-ink-dim">{counts.cities}</b>{' '}
+                {counts.cities === 1 ? 'city' : 'cities'} ·{' '}
+                <b className="font-semibold text-ink-dim">{counts.places}</b>{' '}
+                {counts.places === 1 ? 'place' : 'places'}
               </span>
               {(index.payload.wishes.length > 0 || tag || year) && (
                 <span className="block whitespace-nowrap">
@@ -521,43 +536,19 @@ export default function GlobeRoute({
           </button>
         </div>
 
-        {/* Import is not here any more: it belongs with the other things you do
-            *to* the diary rather than on the map, and it lives in the passport
-            header now. Three buttons is also what leaves the title room to sit
-            between the two groups on a phone. */}
+        {/* Map display controls. Navigation (passport, settings, lock, theme)
+            lives in the app's tab bar / rail now, so the map keeps only what
+            changes the map. */}
         <div className="pointer-events-auto flex shrink-0 gap-2">
-          <ThemeToggle choice={themeChoice} onCycle={onCycleTheme} className={CHROME_BUTTON} />
-          <Link
-            to="/passport"
-            aria-label="Passport and stats"
-            title="Passport"
-            className={`${CHROME_BUTTON} text-ink`}
+          <button
+            onClick={() => setShowArcs((v) => !v)}
+            aria-pressed={showArcs}
+            aria-label="Toggle journey lines"
+            title="Journey lines"
+            className={`${CHROME_BUTTON} ${showArcs ? 'text-accent' : 'text-ink-faint'}`}
           >
-            <IconPassport size={26} />
-          </Link>
-          {editable ? (
-            <button
-              onClick={async () => {
-                await api.logout().catch(() => {})
-                onLocked()
-              }}
-              aria-label="Lock the diary"
-              title="Lock"
-              className={`${CHROME_BUTTON} text-ink-faint`}
-            >
-              <IconLock size={26} />
-            </button>
-          ) : (
-            /* For a visitor the same corner is the way *in*. */
-            <button
-              onClick={() => setSigningIn(true)}
-              aria-label="Sign in to edit"
-              title="Sign in to edit"
-              className={`${CHROME_BUTTON} text-emerald`}
-            >
-              <IconKey size={26} />
-            </button>
-          )}
+            <IconRoute size={24} />
+          </button>
         </div>
       </header>
 
@@ -608,7 +599,7 @@ export default function GlobeRoute({
           Sits above the home indicator via pb-safe, and hides while the sheet
           is open so it never floats over the panel content. */}
       <div
-        className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-2 p-3 px-safe pb-safe transition-[opacity,padding] duration-300 ${
+        className={`pointer-events-none absolute inset-x-0 bottom-[var(--nav-h)] z-20 flex flex-col gap-2 p-3 px-safe md:pb-safe transition-[opacity,padding] duration-300 ${
           selected && !isDesktop ? 'pointer-events-none opacity-0' : 'opacity-100'
         }`}
         style={{ paddingRight: isDesktop && selected ? PANEL_WIDTH : undefined }}
@@ -659,21 +650,6 @@ export default function GlobeRoute({
         )}
 
         <div className="flex items-end gap-2">
-        {/* The journey-lines toggle lives down here with the timeline rather than
-            up in the header: both are controls for what the *map* is showing, and
-            five 48px buttons plus the title card overflowed a phone's width. */}
-        <button
-          onClick={() => setShowArcs((v) => !v)}
-          aria-pressed={showArcs}
-          aria-label="Toggle journey lines"
-          title="Journey lines"
-          className={`glass pointer-events-auto grid h-12 w-12 shrink-0 place-items-center rounded-xl active:scale-95 ${
-            showArcs ? 'text-accent' : 'text-ink-faint'
-          }`}
-        >
-          <IconRoute size={26} />
-        </button>
-
         <TagFilter tags={tagCounts} active={tag} onChange={setTag} />
 
         {view.years.length >= 1 && (
@@ -689,17 +665,6 @@ export default function GlobeRoute({
           </div>
         )}
 
-        <button
-          onClick={guard(() => setForm({}))}
-          aria-label="Add a place"
-          title={editable ? 'Add a place' : READ_ONLY_MESSAGE}
-          aria-disabled={!editable}
-          className={`pointer-events-auto grid h-16 w-16 shrink-0 place-items-center rounded-full text-void shadow-lg ring-2 ring-white/30 active:scale-95 ${
-            editable ? 'bg-accent shadow-accent/30' : 'bg-ink-faint/40 shadow-none'
-          }`}
-        >
-          <IconPlus size={32} />
-        </button>
         </div>
       </div>
 
@@ -746,6 +711,7 @@ export default function GlobeRoute({
         <PlaceSearch
           index={index}
           preferredCountries={visitedCountries}
+          initialQuery={searchSeed}
           onClose={() => setSearching(false)}
           onPickExisting={(place) => {
             setSearching(false)

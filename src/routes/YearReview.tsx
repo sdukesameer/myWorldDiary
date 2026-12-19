@@ -106,7 +106,7 @@ export default function YearReviewRoute({
   }
 
   return (
-    <div className="h-dvh overflow-y-auto overscroll-contain bg-void pb-16 pt-safe px-safe">
+    <div className="h-dvh overflow-y-auto overscroll-contain bg-void pt-safe pb-nav px-safe">
       <header className="sticky top-0 z-10 flex items-center gap-2 bg-void/85 px-3 py-2.5 backdrop-blur">
         <Link
           to="/passport"

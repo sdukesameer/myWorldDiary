@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import PassportPages from '@/components/PassportPages'
-import Settings from '@/components/Settings'
 import BulkImport from '@/components/BulkImport'
 import CoverageDetail from '@/components/CoverageDetail'
 import type { CoverageTarget } from '@/components/CoverageDetail'
@@ -13,7 +12,6 @@ import { continentOf, CONTINENTS } from '@/lib/continents'
 import type { Continent } from '@/lib/continents'
 import { flagEmoji, formatKm, haversineKm } from '@/lib/geo'
 import { UnauthorizedError } from '@/lib/api'
-import ThemeToggle from '@/components/ThemeToggle'
 import type { ThemeChoice } from '@/lib/theme'
 import { tripStats } from '@/lib/trips'
 import LoginDialog from '@/components/LoginDialog'
@@ -21,7 +19,6 @@ import { READ_ONLY_MESSAGE, canEdit } from '@/lib/access'
 import type { Access } from '@/lib/access'
 import {
   IconBookmark,
-  IconChevronLeft,
   IconChevronRight,
   IconFlag,
   IconGear,
@@ -48,14 +45,11 @@ interface PassportRouteProps {
 
 export default function PassportRoute({
   onLocked,
-  themeChoice,
-  onCycleTheme,
   access,
   onSignedIn,
 }: PassportRouteProps) {
   const { index, isLoading, error } = useAtlas()
   const queryClient = useQueryClient()
-  const [showSettings, setShowSettings] = useState(false)
   const [importing, setImporting] = useState(false)
   /** The country or continent whose detail sheet is open. */
   const [coverage, setCoverage] = useState<CoverageTarget | null>(null)
@@ -253,22 +247,10 @@ export default function PassportRoute({
        never engages because the element is never taller than itself. Giving this
        one a fixed viewport height makes it the scroll container, which is what
        lets the passport grow past one screen. */
-    <div className="h-dvh overflow-y-auto overscroll-contain bg-void pb-16 pt-safe px-safe">
-      <header className="sticky top-0 z-10 flex items-center gap-2 bg-void/85 px-3 py-2.5 backdrop-blur">
-        <Link
-          to="/"
-          aria-label="Back to the globe"
-          className="grid h-11 w-11 place-items-center rounded-full text-ink-dim active:bg-raise"
-        >
-          <IconChevronLeft size={24} />
-        </Link>
-        <h1 className="text-lg font-semibold">Passport</h1>
-        <ThemeToggle
-          choice={themeChoice}
-          onCycle={onCycleTheme}
-          className="ml-auto h-11 w-11"
-          size={22}
-        />
+    <div className="h-dvh overflow-y-auto overscroll-contain bg-void pt-safe px-safe pb-nav">
+      <div className="mx-auto max-w-4xl">
+      <header className="sticky top-0 z-10 flex items-center gap-1 bg-void/85 px-3 py-2.5 backdrop-blur-xl md:pt-6">
+        <h1 className="font-display mr-auto pl-1 text-2xl font-semibold">Passport</h1>
         {/* Every entry, on its own page. It used to be a section that unfolded at
             the bottom of this one; it is a working list of a hundred-odd rows and it
             deserves its own screen and its own scroll. */}
@@ -294,14 +276,14 @@ export default function PassportRoute({
           </button>
         )}
         {editable ? (
-          <button
-            onClick={() => setShowSettings(true)}
+          <Link
+            to="/settings"
             aria-label="Settings"
             title="Settings — imports, backups and trips"
-            className="grid h-11 w-11 place-items-center rounded-full text-ink-dim active:bg-raise"
+            className="grid h-11 w-11 place-items-center rounded-full text-ink-dim active:bg-raise md:hidden"
           >
             <IconGear size={22} />
-          </button>
+          </Link>
         ) : (
           <button
             onClick={() => setSigningIn(true)}
@@ -676,8 +658,9 @@ export default function PassportRoute({
         <p className="px-1 text-[11px] leading-relaxed text-ink-faint">
           Tap a flag, a country, a continent, a trip or a tag to see what is inside it. The
           pencil at the top opens every entry for editing; imports, backups and trip names
-          live behind the gear.
+          live in Settings.
         </p>
+      </div>
       </div>
 
       {signingIn && (
@@ -690,15 +673,6 @@ export default function PassportRoute({
         />
       )}
 
-      {showSettings && (
-        <Settings
-          index={index}
-          themeChoice={themeChoice}
-          onCycleTheme={onCycleTheme}
-          onChanged={refresh}
-          onClose={() => setShowSettings(false)}
-        />
-      )}
 
       {coverage && (
         <CoverageDetail

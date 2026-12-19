@@ -224,7 +224,7 @@ export default function EntriesRoute({ onLocked, access, onSignedIn }: EntriesRo
   const trips = [...index.tripsById.values()]
 
   return (
-    <div className="h-dvh overflow-y-auto overscroll-contain bg-void pb-28 pt-safe px-safe">
+    <div className="h-dvh overflow-y-auto overscroll-contain bg-void pb-[calc(var(--nav-h)+7rem)] pt-safe px-safe">
       <header className="sticky top-0 z-10 flex items-center gap-2 bg-void/85 px-3 py-2.5 backdrop-blur">
         <Link
           to="/passport"
@@ -427,7 +427,7 @@ export default function EntriesRoute({ onLocked, access, onSignedIn }: EntriesRo
         <div
           role="region"
           aria-label="Unsaved changes"
-          className="fixed inset-x-0 bottom-0 z-30 px-3 pb-safe"
+          className="fixed inset-x-0 bottom-[var(--nav-h)] z-30 px-3 pb-safe md:left-[var(--rail-w)]"
         >
           <div className="glass mx-auto mb-3 flex max-w-lg items-center gap-3 rounded-2xl px-3 py-2.5">
             <button
@@ -455,7 +455,7 @@ export default function EntriesRoute({ onLocked, access, onSignedIn }: EntriesRo
         <div
           role="region"
           aria-label="Selected entries"
-          className="fixed inset-x-0 bottom-0 z-30 px-3 pb-safe"
+          className="fixed inset-x-0 bottom-[var(--nav-h)] z-30 px-3 pb-safe md:left-[var(--rail-w)]"
         >
           <div className="glass mx-auto mb-3 flex max-w-lg items-center gap-3 rounded-2xl px-3 py-2.5">
             <button

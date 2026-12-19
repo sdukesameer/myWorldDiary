@@ -23,6 +23,8 @@ interface PlaceSearchProps {
   onPickExisting: (place: AtlasPlace) => void
   /** Somewhere new: open the add form with the location filled in. */
   onPickNew: (hit: GeocodeResult) => void
+  /** Text to start with — something shared into the app from Maps, say. */
+  initialQuery?: string
 }
 
 /** One flat list of both kinds of result, so one cursor can walk all of it. */
@@ -49,8 +51,9 @@ export default function PlaceSearch({
   onClose,
   onPickExisting,
   onPickNew,
+  initialQuery = '',
 }: PlaceSearchProps) {
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery)
   const [remote, setRemote] = useState<GeocodeResult[]>([])
   const [searching, setSearching] = useState(false)
   const [cursor, setCursor] = useState(0)

@@ -1,17 +1,50 @@
 {
+  "id": "/",
   "name": "My World Diary",
   "short_name": "World Diary",
-  "description": "Every place I have ever been, on a globe.",
-  "start_url": "/",
+  "description": "Every place you have ever been, on a living 3D globe — with your photos, notes and dates.",
+  "start_url": "/?source=app",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#05070f",
-  "theme_color": "#0b1020",
-  "categories": ["travel", "lifestyle"],
+  "background_color": "#060914",
+  "theme_color": "#0c1122",
+  "categories": ["travel", "lifestyle", "photo"],
+  "launch_handler": { "client_mode": ["navigate-existing", "auto"] },
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
-  ]
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Add a place",
+      "short_name": "Add",
+      "description": "Record somewhere you have been",
+      "url": "/?add=1&source=shortcut",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Globe",
+      "url": "/?source=shortcut",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Passport",
+      "description": "Countries, cities and kilometres",
+      "url": "/passport?source=shortcut",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Search",
+      "url": "/?search=1&source=shortcut",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "share_target": {
+    "action": "/share",
+    "method": "GET",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  }
 }

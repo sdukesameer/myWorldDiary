@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ApiError, UnauthorizedError, api } from '@/lib/api'
 import ThemeToggle from '@/components/ThemeToggle'
 import type { ThemeChoice } from '@/lib/theme'
-import { IconGlobe } from '@/components/icons'
+import { LogoMark } from '@/components/Logo'
 
 /**
  * Turns a failed login into a message that says what actually went wrong.
@@ -79,7 +79,24 @@ export default function PasscodeGate({
   }
 
   return (
-    <main className="relative grid min-h-dvh place-items-center bg-void px-6 pt-safe pb-safe">
+    <main className="aurora relative grid min-h-dvh place-items-center overflow-hidden bg-void px-6 pt-safe pb-safe">
+      {/* A slow-turning wireframe globe behind the form: the app's subject, drawn
+          in pure CSS/SVG so the gate costs no map download. */}
+      <svg
+        viewBox="0 0 400 400"
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 left-1/2 h-[140vmin] w-[140vmin] -translate-x-1/2 -translate-y-1/2 text-accent opacity-[0.07] motion-safe:animate-[spin_120s_linear_infinite]"
+      >
+        <g fill="none" stroke="currentColor" strokeWidth="1">
+          <circle cx="200" cy="200" r="190" />
+          {[40, 80, 120, 160].map((rx) => (
+            <ellipse key={rx} cx="200" cy="200" rx={rx} ry="190" />
+          ))}
+          {[-120, -60, 0, 60, 120].map((dy) => (
+            <ellipse key={dy} cx="200" cy={200 + dy} rx={Math.sqrt(190 ** 2 - dy ** 2)} ry="6" />
+          ))}
+        </g>
+      </svg>
       {/* Reachable before unlocking: someone opening this at night should not
           have to type a passcode into a white screen to get to the setting. */}
       <div className="absolute top-0 right-0 p-3 pt-safe px-safe">
@@ -87,11 +104,15 @@ export default function PasscodeGate({
       </div>
 
       <div className="w-full max-w-xs text-center">
-        <div className="mb-6 grid place-items-center text-accent">
-          <IconGlobe size={64} strokeWidth={1.4} />
+        <div className="mb-6 grid place-items-center">
+          <span className="animate-float drop-shadow-[0_12px_30px_rgba(124,108,246,0.45)]">
+            <LogoMark size={76} />
+          </span>
         </div>
-        <h1 className="text-2xl font-semibold tracking-tight">My World Diary</h1>
-        <p className="mt-1.5 text-sm text-ink-dim">Every place I have ever been.</p>
+        <h1 className="font-display text-3xl font-semibold tracking-tight">
+          My World <span className="text-gradient">Diary</span>
+        </h1>
+        <p className="mt-2 text-sm text-ink-dim">Every place I have ever been.</p>
 
         <form onSubmit={submit} className="mt-8 space-y-3">
           <input
@@ -102,13 +123,13 @@ export default function PasscodeGate({
             autoComplete="current-password"
             autoFocus
             aria-label="Passcode"
-            className="field bg-slate-veil py-3.5 text-center tracking-widest"
+            className="field rounded-2xl bg-deep/80 py-3.5 text-center tracking-widest backdrop-blur"
           />
 
           <button
             type="submit"
             disabled={status === 'checking' || !passcode}
-            className="tap-target w-full rounded-xl bg-accent py-3.5 font-medium text-void transition-opacity disabled:opacity-40"
+            className="btn btn-primary w-full rounded-2xl py-3.5 text-base"
           >
             {status === 'checking' ? 'Checking…' : 'Unlock'}
           </button>

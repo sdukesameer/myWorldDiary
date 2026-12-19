@@ -191,3 +191,40 @@ export interface VisitInput {
   tags?: string[]
   tripId?: string | null
 }
+
+/**
+ * The reminders a device can ask for.
+ *
+ *  - `onThisDay`  a morning notification when today is the anniversary of a
+ *                 dated visit in an earlier year
+ *  - `monthly`    on the 1st, where you were in this month in past years
+ *  - `wishlist`   on Sundays now and then, a place from the wishlist
+ */
+export type PushKind = 'onThisDay' | 'monthly' | 'wishlist'
+export const PUSH_KINDS: readonly PushKind[] = ['onThisDay', 'monthly', 'wishlist']
+
+/** One device's notification settings, as the server holds them. */
+export interface PushPrefs {
+  timezone: string
+  notifyHour: number
+  kinds: PushKind[]
+  discreet: boolean
+}
+
+/** What the server tells the settings screen about notifications. */
+export interface PushConfig {
+  /** False until VAPID keys are set on the deployment. */
+  configured: boolean
+  publicKey: string | null
+}
+
+/** The JSON the service worker receives in a push and turns into a notification. */
+export interface PushMessage {
+  title: string
+  body: string
+  /** Where tapping it goes, always a same-origin path. */
+  url: string
+  tag: string
+  /** The number for the home-screen icon, where badging is supported. */
+  badge?: number
+}

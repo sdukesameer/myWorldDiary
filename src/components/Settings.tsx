@@ -8,17 +8,7 @@ import { findDuplicates } from '@/lib/duplicates'
 import type { VisitGroup } from '@/lib/grouping'
 import { formatVisitDate } from '@/lib/atlas'
 import ImportReview from '@/components/ImportReview'
-import ThemeToggle from '@/components/ThemeToggle'
-import type { ThemeChoice } from '@/lib/theme'
-import { themeLabel } from '@/lib/theme'
 import {
-  disableOnThisDay,
-  enableOnThisDay,
-  notificationPermission,
-  onThisDayEnabled,
-} from '@/lib/notify'
-import {
-  IconBell,
   IconCheck,
   IconChevronLeft,
   IconHeart,
@@ -32,6 +22,7 @@ import {
   IconSpinner as IconSpin,
   IconStar,
   IconSuitcase,
+  IconTable,
   IconTag,
   IconTrash,
   IconUpload,
@@ -41,11 +32,10 @@ import {
 
 interface SettingsProps {
   index: AtlasIndex
-  themeChoice: ThemeChoice
-  onCycleTheme: () => void
   /** Refetches the atlas after anything here changes it. */
   onChanged: () => void
-  onClose: () => void
+  /** Opens the spreadsheet importer. */
+  onImportCsv: () => void
 }
 
 /**
@@ -56,37 +46,11 @@ interface SettingsProps {
  * "restore a backup" to look at photographs. They are settings: rarely touched,
  * and better behind one gear than in the middle of the thing you opened to read.
  */
-export default function Settings({
-  index,
-  themeChoice,
-  onCycleTheme,
-  onChanged,
-  onClose,
-}: SettingsProps) {
+export default function Settings({ index, onChanged, onImportCsv }: SettingsProps) {
   const [takeout, setTakeout] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const [remind, setRemind] = useState(onThisDayEnabled())
-
-  async function toggleReminders() {
-    if (remind) {
-      disableOnThisDay()
-      setRemind(false)
-      setNotice(null)
-      return
-    }
-    const ok = await enableOnThisDay()
-    setRemind(ok)
-    if (!ok) {
-      setError(
-        notificationPermission() === 'denied'
-          ? 'Notifications are blocked for this site. Allow them in your browser settings, then try again.'
-          : 'This browser will not allow notifications here.',
-      )
-    }
-  }
-
   async function undo(kind: 'csv' | 'takeout') {
     const label = kind === 'csv' ? 'a CSV import' : 'a Takeout import'
     if (!window.confirm(`Remove every entry that came from ${label}? This cannot be undone.`)) return
@@ -111,71 +75,7 @@ export default function Settings({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-void/80 backdrop-blur-sm md:items-center">
-      <div className="surface flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl md:max-w-lg md:rounded-2xl">
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line-soft px-4 py-3">
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink-dim active:bg-raise"
-          >
-            <IconX size={22} />
-          </button>
-          <h2 className="min-w-0 truncate font-semibold">Settings</h2>
-          <span className="w-10 shrink-0" />
-        </header>
-
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-4 pb-safe">
-          {/* --- appearance --- */}
-          <section>
-            <h3 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Appearance</h3>
-            <div className="flex items-center justify-between rounded-xl bg-slate-veil/60 p-3.5">
-              <span>
-                <span className="block font-medium">Theme</span>
-                <span className="text-sm text-ink-faint">{themeLabel(themeChoice)}</span>
-              </span>
-              <ThemeToggle choice={themeChoice} onCycle={onCycleTheme} className="h-11 w-11" />
-            </div>
-          </section>
-
-          {/* --- reminders --- */}
-          <section>
-            <h3 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Reminders</h3>
-            <button
-              onClick={toggleReminders}
-              aria-pressed={remind}
-              className="flex w-full items-center gap-3 rounded-xl bg-slate-veil/60 p-3.5 text-left active:bg-slate-veil"
-            >
-              <span className={remind ? 'text-accent' : 'text-ink-faint'}>
-                <IconBell size={22} filled={remind} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-medium">On this day</span>
-                <span className="block text-sm leading-snug text-ink-faint">
-                  {remind
-                    ? 'On when you open the app, once a day, if something happened on this date before.'
-                    : 'Get a reminder when today is the anniversary of somewhere you went.'}
-                </span>
-              </span>
-              <span
-                className={`grid h-6 w-11 shrink-0 items-center rounded-full px-0.5 transition-colors ${
-                  remind ? 'bg-accent' : 'bg-raise-strong'
-                }`}
-              >
-                <span
-                  className={`h-5 w-5 rounded-full bg-white transition-transform ${
-                    remind ? 'translate-x-5' : ''
-                  }`}
-                />
-              </span>
-            </button>
-            <p className="mt-1.5 px-1 text-[11px] leading-relaxed text-ink-faint">
-              This fires when you open the app, not while it is closed — a reminder that
-              arrives unprompted needs an always-on push server, and this app deliberately
-              has none.
-            </p>
-          </section>
-
+    <div className="space-y-8">
           {/* --- your places --- */}
           <section>
             <h3 className="mb-2 flex items-center gap-2 text-xs tracking-wide text-ink-faint uppercase">
@@ -250,6 +150,20 @@ export default function Settings({
             <h3 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Your data</h3>
             <div className="space-y-2">
               <button
+                onClick={onImportCsv}
+                className="flex w-full items-center gap-3 rounded-xl bg-slate-veil/60 p-3.5 text-left active:bg-slate-veil"
+              >
+                <span className="shrink-0 text-accent">
+                  <IconTable size={22} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">Import a spreadsheet</span>
+                  <span className="block text-sm leading-snug text-ink-faint">
+                    A CSV of places and dates — every row reviewed before it is saved
+                  </span>
+                </span>
+              </button>
+              <button
                 onClick={() => setTakeout(true)}
                 className="flex w-full items-center gap-3 rounded-xl bg-slate-veil/60 p-3.5 text-left active:bg-slate-veil"
               >
@@ -320,8 +234,6 @@ export default function Settings({
               {error}
             </p>
           )}
-        </div>
-      </div>
 
       {takeout && (
         <ImportReview
