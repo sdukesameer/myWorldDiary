@@ -200,6 +200,37 @@ export const rateLimits = sqliteTable(
   (t) => [index('rate_limits_reset_idx').on(t.resetAt)],
 )
 
+/**
+ * Devices that asked for notifications (Web Push).
+ *
+ * One row per browser install, keyed by the push service's endpoint URL. The
+ * keys are the browser's half of the encryption: payloads are encrypted to them
+ * so the push service (Google, Apple, Mozilla, Microsoft) can never read a
+ * memory in transit.
+ *
+ * Preferences live here rather than in the browser because the scheduled
+ * sender runs on the server, with no page open, and has to know when it is
+ * morning for *this* phone.
+ */
+export const pushSubscriptions = sqliteTable('push_subscriptions', {
+  endpoint: text('endpoint').primaryKey(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  /** IANA zone, e.g. "Asia/Kolkata" — what "9 o'clock" means for this device. */
+  timezone: text('timezone').notNull().default('UTC'),
+  /** Local hour (0–23) the daily reminder is sent at. */
+  notifyHour: integer('notify_hour').notNull().default(9),
+  /** Which reminders this device wants; see PushKind in shared/types.ts. */
+  kinds: text('kinds', { mode: 'json' }).$type<string[]>().notNull().default(['onThisDay']),
+  /** Show only "a memory from today" on the lock screen, not where it was. */
+  discreet: integer('discreet', { mode: 'boolean' }).notNull().default(true),
+  /** The device-local date the daily run last handled — never two in one day. */
+  lastSentOn: text('last_sent_on'),
+  label: text('label'),
+  createdAt: integer('created_at').notNull().default(now),
+  updatedAt: integer('updated_at').notNull().default(now),
+})
+
 export const placesRelations = relations(places, ({ one, many }) => ({
   parent: one(places, {
     fields: [places.parentId],
@@ -219,6 +250,7 @@ export const tripsRelations = relations(trips, ({ many }) => ({
   visits: many(visits),
 }))
 
+export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect
 export type Pin = typeof pins.$inferSelect
 export type NewPin = typeof pins.$inferInsert
 export type Trip = typeof trips.$inferSelect

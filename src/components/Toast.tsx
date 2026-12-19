@@ -49,7 +49,7 @@ export default function Toast({
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-safe"
+      className="pointer-events-none fixed inset-x-0 bottom-[var(--nav-h)] z-[45] flex justify-center px-3 pb-safe md:left-[var(--rail-w)]"
     >
       <div className="glass pointer-events-auto mb-3 w-full max-w-sm overflow-hidden rounded-2xl">
         <div className="flex items-center gap-3 px-3.5 py-3">

@@ -444,3 +444,66 @@ export function IconSpinner({ size = 24, className = '' }: IconProps) {
     </svg>
   )
 }
+
+/** Journal: an open book. The app's home feed of memories. */
+export function IconBook(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5Z" />
+      <path d="M12 6.5v13" />
+    </Svg>
+  )
+}
+
+/** Install the app: a phone with an arrow coming down into it. */
+export function IconInstall(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="6" y="2.5" width="12" height="19" rx="2.6" />
+      <path d="M12 7v7M9 11.2l3 3 3-3" />
+      <path d="M10.5 18.5h3" />
+    </Svg>
+  )
+}
+
+/** Something new or worth a look. */
+export function IconSparkles(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M10 3.5 11.6 8a2 2 0 0 0 1.3 1.3l4.6 1.6-4.6 1.6a2 2 0 0 0-1.3 1.3L10 18.5l-1.6-4.6a2 2 0 0 0-1.3-1.3L2.5 11l4.6-1.6A2 2 0 0 0 8.4 8L10 3.5Z" />
+      <path d="M18.5 3v4M16.5 5h4M18 16.5v3M16.5 18h3" />
+    </Svg>
+  )
+}
+
+/** The globe tab: a map pin over a meridian. */
+export function IconMap(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="m3 6.5 5.5-2.5 7 3 5.5-2.5v13L15.5 20l-7-3L3 19.5Z" />
+      <path d="M8.5 4v13M15.5 7v13" />
+    </Svg>
+  )
+}
+
+/** Share out of the app. */
+export function IconShare(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 3v12M7.5 7.5 12 3l4.5 4.5" />
+      <path d="M5 12v6.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V12" />
+    </Svg>
+  )
+}
+
+/** A list of rows: the every-entry editor. */
+export function IconList(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M9 6h11M9 12h11M9 18h11" />
+      <circle cx="4.5" cy="6" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="4.5" cy="12" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="4.5" cy="18" r="1.2" fill="currentColor" stroke="none" />
+    </Svg>
+  )
+}

@@ -18,7 +18,7 @@
 // Bumped whenever SHELL_ASSETS changes: the activate handler deletes every
 // cache whose name does not end in the current version, which is what evicts a
 // previous build's shell instead of leaving it to shadow the new one.
-const VERSION = 'v3'
+const VERSION = 'v4'
 const SHELL_CACHE = `mwd-shell-${VERSION}`
 const DATA_CACHE = `mwd-data-${VERSION}`
 
@@ -64,24 +64,104 @@ self.addEventListener('message', (event) => {
 })
 
 /**
- * Tapping an "on this day" notification opens the place it was about.
+ * A reminder from the server (Web Push), sent by netlify/functions/push-daily.ts.
+ *
+ * The payload arrives already decrypted by the browser. Everything in it is
+ * treated as untrusted display text: it is only ever put into the notification,
+ * never into a page, and its URL is checked again on tap.
+ */
+self.addEventListener('push', (event) => {
+  let data = {}
+  try {
+    data = event.data ? event.data.json() : {}
+  } catch {
+    data = { body: event.data ? event.data.text() : '' }
+  }
+
+  const title = typeof data.title === 'string' && data.title ? data.title.slice(0, 120) : 'My World Diary'
+  const options = {
+    body: typeof data.body === 'string' ? data.body.slice(0, 400) : '',
+    icon: '/icon-192.png',
+    badge: '/favicon-32.png',
+    tag: typeof data.tag === 'string' ? data.tag.slice(0, 80) : 'mwd',
+    renotify: false,
+    data: { url: safePath(data.url) },
+  }
+
+  const badge = Number(data.badge)
+  const setBadge =
+    Number.isInteger(badge) && badge > 0 && self.navigator.setAppBadge
+      ? self.navigator.setAppBadge(badge).catch(() => {})
+      : Promise.resolve()
+
+  event.waitUntil(Promise.all([self.registration.showNotification(title, options), setBadge]))
+})
+
+/** Only a path on this site; anything else (another origin, javascript:) is home. */
+function safePath(url) {
+  if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//')) return '/'
+  try {
+    const resolved = new URL(url, self.location.origin)
+    return resolved.origin === self.location.origin ? resolved.pathname + resolved.search : '/'
+  } catch {
+    return '/'
+  }
+}
+
+/**
+ * Tapping a notification opens the place it was about.
  *
  * An already-open window is focused and navigated rather than a second one being
  * opened, which is what stops a week of reminders leaving seven tabs behind.
  */
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const url = event.notification.data?.url ?? '/'
+  const url = safePath(event.notification.data?.url)
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
-        if (client.url.includes(self.location.origin)) {
-          return client.focus().then(() => client.navigate(url))
+        if (new URL(client.url).origin === self.location.origin && 'focus' in client) {
+          return client.focus().then((c) => (c && 'navigate' in c ? c.navigate(url) : undefined))
         }
       }
       return self.clients.openWindow(url)
     }),
+  )
+})
+
+/**
+ * The browser rotated this device's push subscription (rare, but it happens on
+ * key rotation). Re-subscribe with the same server key and tell the server, so
+ * reminders keep arriving without the user having to toggle anything.
+ */
+self.addEventListener('pushsubscriptionchange', (event) => {
+  const old = event.oldSubscription
+  const key = old && old.options && old.options.applicationServerKey
+  if (!key) return
+  const post = (path, body) =>
+    fetch(path, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+
+  event.waitUntil(
+    (async () => {
+      // Carry this device's settings (hour, time zone, which reminders) over to
+      // the new subscription instead of resetting them to the defaults.
+      const before = await post('/api/push/device', { endpoint: old.endpoint })
+        .then((r) => (r.ok ? r.json() : {}))
+        .catch(() => ({}))
+      const sub = await self.registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: key,
+      })
+      const json = sub.toJSON()
+      await post('/api/push/subscribe', { endpoint: json.endpoint, keys: json.keys, ...(before.prefs || {}) })
+      await post('/api/push/unsubscribe', { endpoint: old.endpoint })
+    })().catch(() => {}),
   )
 })
 

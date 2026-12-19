@@ -11,41 +11,96 @@
    @layer base below. Every colour the app uses is named here, which is what
    makes a whole-app theme swap a dozen variable reassignments rather than a
    sweep through every component. */
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/fraunces';
+
+/* The dark theme is the base set of tokens; the light theme overrides them in
+   @layer base below. Every colour the app uses is named here, which is what
+   makes a whole-app theme swap a dozen variable reassignments rather than a
+   sweep through every component. */
 @theme {
-  --color-void: #05070f;
-  --color-deep: #0b1020;
-  --color-slate-veil: #131a2e;
+  /* Night sky: a blue-black with a touch of indigo, so the globe's atmosphere
+     glows against it instead of sitting on flat black. */
+  --color-void: #060914;
+  --color-deep: #0c1122;
+  --color-slate-veil: #151b33;
 
-  --color-ink: #e8ecf7;
-  --color-ink-dim: #9aa6c4;
-  --color-ink-faint: #5f6b8a;
+  --color-ink: #eef1fb;
+  --color-ink-dim: #a3acc8;
+  --color-ink-faint: #67718f;
 
-  /* Hairlines and subtle raised fills.
-     These were hard-coded as `white/10` and `white/5`, which is invisible on a
-     light surface — a translucent white on white is still white. Naming them
-     lets both themes supply an overlay that actually contrasts with their own
-     background. */
-  --color-line: rgb(255 255 255 / 0.11);
+  /* Hairlines and subtle raised fills. Named rather than written as white/10,
+     which is invisible on a light surface. */
+  --color-line: rgb(255 255 255 / 0.1);
   --color-line-soft: rgb(255 255 255 / 0.06);
-  --color-raise: rgb(255 255 255 / 0.055);
-  --color-raise-strong: rgb(255 255 255 / 0.11);
+  --color-raise: rgb(255 255 255 / 0.05);
+  --color-raise-strong: rgb(255 255 255 / 0.1);
 
-  --color-accent: #38bdf8;
-  --color-accent-deep: #0284c7;
+  --color-accent: #4cc9f0;
+  --color-accent-deep: #0ea5e9;
   --color-gold: #fbbf24;
   --color-rose: #fb7185;
   --color-violet: #a78bfa;
-  /* Reserved for "this succeeded" — the import wizard's per-row verdicts.
-     Amber already means "needs your attention" and rose means "rejected", so a
-     third, unambiguously positive hue was the missing one. */
+  /* Reserved for "this succeeded". Amber means "needs attention", rose means
+     "rejected"; this is the unambiguously positive third. */
   --color-emerald: #34d399;
 
+  /* The brand: an aurora from sky to violet to rose. Used sparingly — the
+     wordmark, the add button, hero numbers — so it still means something. */
+  --color-brand-1: #4cc9f0;
+  --color-brand-2: #7c6cf6;
+  --color-brand-3: #f472b6;
+
   --font-sans:
-    ui-sans-serif, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto,
+    'Inter Variable', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
     system-ui, sans-serif;
+  /* A soft, characterful serif for headings: this is a diary, not a dashboard. */
+  --font-display: 'Fraunces Variable', ui-serif, Georgia, 'Times New Roman', serif;
 
   /* Matches the bottom sheet's spring so overlays settle together. */
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --animate-rise: rise 0.5s var(--ease-out-expo) both;
+  --animate-fade-in: fade-in 0.35s ease-out both;
+  --animate-float: float 6s ease-in-out infinite;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(12px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes float {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-6px);
+    }
+  }
+  @keyframes shimmer {
+    from {
+      background-position: -200% 0;
+    }
+    to {
+      background-position: 200% 0;
+    }
+  }
 }
 
 /* --- Safe-area utilities -------------------------------------------------
@@ -79,6 +134,28 @@
   top: max(env(safe-area-inset-top), 0px);
 }
 
+/* --- the app's navigation bar ---------------------------------------------
+   --nav-h is the height the bottom tab bar takes on a phone (zero on a tablet or
+   desktop, where navigation is a rail on the left). Everything that floats at
+   the bottom of a screen adds it, so nothing ever sits underneath the tabs. The
+   Shell sets it to 0px while the bar is hidden — under an open sheet, say. */
+:root {
+  --nav-h: calc(4rem + max(env(safe-area-inset-bottom), 0px));
+  --rail-w: 0px;
+}
+@media (min-width: 768px) {
+  :root {
+    --nav-h: 0px;
+    --rail-w: 5.25rem;
+  }
+}
+:root[data-nav='hidden'] {
+  --nav-h: 0px;
+}
+
+@utility pb-nav {
+  padding-bottom: max(calc(var(--nav-h) + 1.5rem), calc(env(safe-area-inset-bottom) + 1rem));
+}
 /* Apple HIG minimum comfortable touch target. */
 @utility tap-target {
   min-width: 44px;
@@ -108,51 +185,59 @@
   @media (prefers-color-scheme: light) {
     :root:not([data-theme='dark']) {
       color-scheme: light;
-      --color-void: #eef1f7;
+      --color-void: #f3f5fb;
       --color-deep: #ffffff;
-      --color-slate-veil: #e6ebf5;
+      --color-slate-veil: #e9edf7;
 
-      --color-ink: #0f172a;
-      --color-ink-dim: #46506b;
+      --color-ink: #0d1330;
+      --color-ink-dim: #45506e;
       --color-ink-faint: #67718c;
 
-      --color-line: rgb(15 23 42 / 0.14);
-      --color-line-soft: rgb(15 23 42 / 0.08);
-      --color-raise: rgb(15 23 42 / 0.05);
-      --color-raise-strong: rgb(15 23 42 / 0.1);
+      --color-line: rgb(13 19 48 / 0.12);
+      --color-line-soft: rgb(13 19 48 / 0.07);
+      --color-raise: rgb(13 19 48 / 0.045);
+      --color-raise-strong: rgb(13 19 48 / 0.09);
 
       /* Saturated mid-tones: the dark theme's pastels are the same hues at a
          lightness that has no contrast against white. */
-      --color-accent: #0270c4;
-      --color-accent-deep: #01528f;
+      --color-accent: #0369a1;
+      --color-accent-deep: #075985;
       --color-gold: #a35a06;
       --color-rose: #be123c;
       --color-violet: #6d28d9;
       --color-emerald: #047857;
+      --color-brand-1: #0284c7;
+      --color-brand-2: #6d4ef0;
+      --color-brand-3: #db2777;
     }
   }
 
   :root[data-theme='light'] {
     color-scheme: light;
-    --color-void: #eef1f7;
-    --color-deep: #ffffff;
-    --color-slate-veil: #e6ebf5;
+    --color-void: #f3f5fb;
+      --color-deep: #ffffff;
+      --color-slate-veil: #e9edf7;
 
-    --color-ink: #0f172a;
-    --color-ink-dim: #46506b;
-    --color-ink-faint: #67718c;
+      --color-ink: #0d1330;
+      --color-ink-dim: #45506e;
+      --color-ink-faint: #67718c;
 
-    --color-line: rgb(15 23 42 / 0.14);
-    --color-line-soft: rgb(15 23 42 / 0.08);
-    --color-raise: rgb(15 23 42 / 0.05);
-    --color-raise-strong: rgb(15 23 42 / 0.1);
+      --color-line: rgb(13 19 48 / 0.12);
+      --color-line-soft: rgb(13 19 48 / 0.07);
+      --color-raise: rgb(13 19 48 / 0.045);
+      --color-raise-strong: rgb(13 19 48 / 0.09);
 
-    --color-accent: #0270c4;
-    --color-accent-deep: #01528f;
-    --color-gold: #a35a06;
-    --color-rose: #be123c;
-    --color-violet: #6d28d9;
-    --color-emerald: #047857;
+      /* Saturated mid-tones: the dark theme's pastels are the same hues at a
+         lightness that has no contrast against white. */
+      --color-accent: #0369a1;
+      --color-accent-deep: #075985;
+      --color-gold: #a35a06;
+      --color-rose: #be123c;
+      --color-violet: #6d28d9;
+      --color-emerald: #047857;
+      --color-brand-1: #0284c7;
+      --color-brand-2: #6d4ef0;
+      --color-brand-3: #db2777;
   }
 
   html,
@@ -170,6 +255,7 @@
     background: var(--color-void);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    font-feature-settings: 'cv11', 'ss01';
     /* Kills pull-to-refresh, which otherwise fires mid-pan and reloads the app. */
     overscroll-behavior: none;
     /* Removes the grey flash iOS paints over every tapped element. */
@@ -213,9 +299,9 @@
   /* Small floating chrome — the title card, timeline and icon buttons. A hint
      of the map showing through keeps these feeling like they sit on the globe. */
   .glass {
-    background: color-mix(in oklab, var(--color-deep) 88%, transparent);
-    backdrop-filter: blur(20px) saturate(140%);
-    -webkit-backdrop-filter: blur(20px) saturate(140%);
+    background: color-mix(in oklab, var(--color-deep) 80%, transparent);
+    backdrop-filter: blur(22px) saturate(160%);
+    -webkit-backdrop-filter: blur(22px) saturate(160%);
     border: 1px solid var(--color-line);
     /* In light mode the chrome and the basemap are both pale, so the panels
        need a shadow to separate from the map rather than a contrast step. */
@@ -228,6 +314,185 @@
   .surface {
     background: var(--color-deep);
     border: 1px solid var(--color-line);
+  }
+
+  /* --- brand -------------------------------------------------------------- */
+  .bg-brand {
+    background-image: linear-gradient(
+      135deg,
+      var(--color-brand-1),
+      var(--color-brand-2) 55%,
+      var(--color-brand-3)
+    );
+  }
+  .text-gradient {
+    background-image: linear-gradient(
+      100deg,
+      var(--color-brand-1),
+      var(--color-brand-2) 50%,
+      var(--color-brand-3)
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  /* A soft aurora behind hero areas: two blurred colour pools, no images. */
+  .aurora {
+    background:
+      radial-gradient(60% 80% at 10% 0%, color-mix(in oklab, var(--color-brand-1) 22%, transparent), transparent 70%),
+      radial-gradient(50% 70% at 95% 10%, color-mix(in oklab, var(--color-brand-2) 22%, transparent), transparent 70%),
+      radial-gradient(40% 60% at 60% 100%, color-mix(in oklab, var(--color-brand-3) 12%, transparent), transparent 70%);
+  }
+  .font-display {
+    font-family: var(--font-display);
+    font-optical-sizing: auto;
+    letter-spacing: -0.01em;
+  }
+
+  /* --- cards and buttons --------------------------------------------------- */
+  .card {
+    background: var(--color-deep);
+    border: 1px solid var(--color-line);
+    border-radius: 1.25rem;
+    box-shadow:
+      0 1px 0 0 rgb(255 255 255 / 0.03) inset,
+      0 8px 24px -12px rgb(2 6 23 / 0.35);
+  }
+  .card-hover {
+    transition:
+      transform 200ms var(--ease-out-expo),
+      border-color 200ms ease,
+      box-shadow 200ms ease;
+  }
+  @media (hover: hover) {
+    .card-hover:hover {
+      transform: translateY(-2px);
+      border-color: color-mix(in oklab, var(--color-accent) 35%, var(--color-line));
+      box-shadow: 0 16px 36px -16px rgb(2 6 23 / 0.5);
+    }
+  }
+  .card-hover:active {
+    transform: scale(0.985);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    border-radius: 0.875rem;
+    padding: 0.625rem 1rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    transition:
+      transform 120ms ease,
+      opacity 150ms ease,
+      background-color 150ms ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn:active {
+    transform: scale(0.97);
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+  .btn-primary {
+    color: #fff;
+    background-image: linear-gradient(135deg, var(--color-brand-1), var(--color-brand-2));
+    box-shadow: 0 8px 20px -8px color-mix(in oklab, var(--color-brand-2) 70%, transparent);
+  }
+  .btn-soft {
+    color: var(--color-accent);
+    background: color-mix(in oklab, var(--color-accent) 13%, transparent);
+  }
+  .btn-ghost {
+    color: var(--color-ink-dim);
+    background: var(--color-raise);
+    border: 1px solid var(--color-line-soft);
+  }
+  .btn-danger {
+    color: var(--color-rose);
+    background: color-mix(in oklab, var(--color-rose) 12%, transparent);
+  }
+  .icon-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 999px;
+    color: var(--color-ink-dim);
+    transition: background-color 150ms ease, color 150ms ease, transform 120ms ease;
+  }
+  .icon-btn:hover {
+    background: var(--color-raise);
+    color: var(--color-ink);
+  }
+  .icon-btn:active {
+    transform: scale(0.94);
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border-radius: 999px;
+    padding: 0.25rem 0.65rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--color-ink-dim);
+    background: var(--color-raise);
+    border: 1px solid var(--color-line-soft);
+  }
+  .eyebrow {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-ink-faint);
+  }
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--color-raise) 25%,
+      var(--color-raise-strong) 50%,
+      var(--color-raise) 75%
+    );
+    background-size: 200% 100%;
+    animation: var(--animate-shimmer);
+  }
+
+  /* An on/off switch. Paired with role="switch" + aria-checked on a <button>. */
+  .switch {
+    position: relative;
+    width: 50px;
+    height: 30px;
+    flex-shrink: 0;
+    border-radius: 999px;
+    background: var(--color-raise-strong);
+    transition: background-color 200ms ease;
+  }
+  .switch::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+    transition: transform 220ms var(--ease-out-expo);
+  }
+  .switch[aria-checked='true'] {
+    background: var(--color-accent);
+  }
+  .switch[aria-checked='true']::after {
+    transform: translateX(20px);
+  }
+  .switch:disabled {
+    opacity: 0.45;
   }
 
   /* --- form fields --------------------------------------------------------
@@ -301,7 +566,7 @@
 
 /* Lifted clear of the timeline scrubber and the home indicator. */
 .maplibregl-ctrl-bottom-right {
-  margin-bottom: calc(max(env(safe-area-inset-bottom), 0px) + 5.5rem);
+  margin-bottom: calc(max(env(safe-area-inset-bottom), 0px) + var(--nav-h) + 5.5rem);
 }
 @media (min-width: 768px) {
   .maplibregl-ctrl-bottom-right {

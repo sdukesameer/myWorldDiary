@@ -39,6 +39,8 @@ const SECRET_VARS = [
   'TURSO_DATABASE_URL',
   'ADMIN_PASSCODE',
   'SESSION_SECRET',
+  // Signs every notification. The public half is meant to be public; this is not.
+  'VAPID_PRIVATE_KEY',
 ]
 
 // Values short enough to appear by coincidence would produce false positives.
