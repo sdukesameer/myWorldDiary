@@ -21,6 +21,7 @@ const PassportRoute = lazy(() => import('@/routes/Passport'))
 const EntriesRoute = lazy(() => import('@/routes/Entries'))
 const YearReviewRoute = lazy(() => import('@/routes/YearReview'))
 const SettingsRoute = lazy(() => import('@/routes/SettingsPage'))
+const StampsRoute = lazy(() => import('@/routes/Stamps'))
 
 type AuthState = 'checking' | Access
 
@@ -148,6 +149,7 @@ export default function App() {
             path="/passport"
             element={<PassportRoute onLocked={onLocked} {...themeProps} {...accessProps} />}
           />
+          <Route path="/stamps" element={<StampsRoute onLocked={onLocked} />} />
           <Route path="/entries" element={<EntriesRoute onLocked={onLocked} {...accessProps} />} />
           <Route path="/year/:year" element={<YearReviewRoute onLocked={onLocked} theme={theme} />} />
           <Route

@@ -62,6 +62,7 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 | 📏 **Distance from home** | Every trip measured from where you live, not from wherever you happened to be last |
 | ↩️ **Undoable deletes** | Deleting an entry hides it and offers Undo for five seconds instead of asking first |
 | 🛂 **Passport** | Countries, cities, kilometres travelled, % of the world, flags collected, "on this day" |
+| 🖃 **Stamps** | An ink passport stamp for every country and city, dated with your first visit and coloured by continent. Share one, or a whole page, as a picture (share sheet on phones, PNG download elsewhere) |
 | 📷 **Your own photos** | Upload the picture you actually took — held in Netlify Blobs, free, no card. Or let Wikimedia find one, or paste a link |
 | 📥 **Takeout import** | Backfill years of travel from your Google Photos location metadata |
 | 📱 **Mobile-first** | Built and tested for iPhone Safari; installs to the home screen and opens instantly |

@@ -16,7 +16,7 @@ import { env } from '../lib/env.ts'
 import type { PushKind } from '../../shared/types.ts'
 import { buildReminders, localMoment } from '../../shared/reminders.ts'
 import { getDb, schema } from '../lib/db.ts'
-import { deliver, loadReminderData } from '../lib/push.ts'
+import { deliver, ensurePushTable, loadReminderData } from '../lib/push.ts'
 import { vapidFromEnv } from '../lib/webpush.ts'
 
 export default async () => {
@@ -27,6 +27,7 @@ export default async () => {
   const now = new Date()
 
   try {
+    await ensurePushTable()
     const subs = await db.select().from(schema.pushSubscriptions)
     // A device that has not opened the app for longer than a login lasts is
     // treated as lost or abandoned: it gets nothing until it is opened again

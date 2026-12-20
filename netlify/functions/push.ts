@@ -7,7 +7,7 @@ import { isValidTimeZone } from '../../shared/reminders.ts'
 import { requireAuth } from '../lib/auth.ts'
 import { getDb, schema } from '../lib/db.ts'
 import { clientIp, fail, handler, json, methodNotAllowed, readJson } from '../lib/http.ts'
-import { deliver } from '../lib/push.ts'
+import { deliver, ensurePushTable } from '../lib/push.ts'
 import { rateLimit } from '../lib/rateLimit.ts'
 import { isPushEndpoint, validSubscriptionKeys, vapidFromEnv } from '../lib/webpush.ts'
 
@@ -97,6 +97,7 @@ export default handler(async (req: Request) => {
   const action = pathname.replace(/\/+$/, '').split('/').pop()
   const vapid = vapidFromEnv(origin)
   const db = getDb()
+  if (action !== 'push') await ensurePushTable()
 
   switch (action) {
     case 'push': {

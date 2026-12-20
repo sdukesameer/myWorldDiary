@@ -74,8 +74,27 @@ async function post<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError(res.status, data.error ?? 'request_failed', data.detail ?? data.error ?? res.statusText)
+  if (!res.ok) {
+    const code: string = data.error ?? 'request_failed'
+    throw new ApiError(res.status, code, friendlyError(res.status, code, data.detail))
+  }
   return data as T
+}
+
+/**
+ * Words for the person at the switch. A server code like `internal_error` means
+ * nothing to them; what they need is whether to retry, sign in or wait.
+ */
+function friendlyError(status: number, code: string, detail?: string): string {
+  // Validation messages from the server are already written for people.
+  if (status === 422 && detail) return detail
+  if (status === 409 && detail) return detail
+  if (status === 401) return 'Your session has ended. Sign in again, then turn notifications on.'
+  if (status === 429) return 'Too many tries in a short time. Wait a few minutes and try again.'
+  if (status === 503 || code === 'push_not_configured') return 'Notifications are not set up on this site yet.'
+  if (status === 502) return 'The push service did not accept the message. Turn notifications off and on again.'
+  if (status === 404 && code === 'not_subscribed') return 'This device is not signed up for notifications any more. Turn them on again.'
+  return 'Something went wrong on the server. Try again in a moment.'
 }
 
 let configCache: Promise<PushConfig> | null = null
@@ -108,7 +127,17 @@ export async function pushStatus(): Promise<PushStatus> {
   if (!config.configured) return 'not-configured'
   if (Notification.permission === 'denied') return 'denied'
   try {
-    return (await currentSubscription()) ? 'on' : 'off'
+    const sub = await currentSubscription()
+    if (!sub) return 'off'
+    // The browser's own word is not enough: a sign-up whose server half failed
+    // (or a device switched off from another one) leaves a local subscription
+    // the server will never send to. Ask, and tidy up so the switch tells the truth.
+    const known = await post<{ subscribed: boolean }>('/api/push/device', { endpoint: sub.endpoint }).catch(() => null)
+    if (known && !known.subscribed) {
+      await sub.unsubscribe().catch(() => {})
+      return 'off'
+    }
+    return 'on'
   } catch {
     return 'off'
   }
@@ -182,16 +211,24 @@ export async function enablePush(prefs: PushPrefs): Promise<void> {
       sub = null
     }
   }
+  const created = !sub
   sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want })
 
   const json = sub.toJSON()
-  await post('/api/push/subscribe', {
-    endpoint: json.endpoint,
-    keys: json.keys,
-    ...prefs,
-    timezone: deviceTimeZone(),
-    label: deviceLabel(),
-  })
+  try {
+    await post('/api/push/subscribe', {
+      endpoint: json.endpoint,
+      keys: json.keys,
+      ...prefs,
+      timezone: deviceTimeZone(),
+      label: deviceLabel(),
+    })
+  } catch (err) {
+    // Without the server's half nothing would ever arrive, so do not leave the
+    // browser believing it is subscribed.
+    if (created) await sub.unsubscribe().catch(() => {})
+    throw err
+  }
 }
 
 export async function disablePush(): Promise<void> {

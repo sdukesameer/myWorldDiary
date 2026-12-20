@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import PassportPages from '@/components/PassportPages'
+import StampStrip from '@/components/StampStrip'
 import BulkImport from '@/components/BulkImport'
 import CoverageDetail from '@/components/CoverageDetail'
 import type { CoverageTarget } from '@/components/CoverageDetail'
@@ -415,6 +416,8 @@ export default function PassportRoute({
 
         {/* The album. Sits directly under the summary, which is the order asked
             for: the numbers tell you how far, the pages tell you what it was. */}
+        <StampStrip index={index} />
+
         <PassportPages index={index} />
 
         {stats.years.length > 0 && <YearChart years={stats.years} />}
