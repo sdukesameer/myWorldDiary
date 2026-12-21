@@ -32,6 +32,8 @@ interface StampsProps {
 export default function StampsRoute({ onLocked }: StampsProps) {
   const { index, isLoading, error } = useAtlas()
   const [kind, setKind] = useState<Kind>('countries')
+  /** One year's stamps, or null for all of them. */
+  const [picked, setPicked] = useState<number | null>(null)
   const [open, setOpen] = useState<StampSpec | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -42,9 +44,14 @@ export default function StampsRoute({ onLocked }: StampsProps) {
 
   const all = useMemo(() => {
     if (!index) return null
-    const { countries, cities } = collectStamps(index)
-    return { countries: countries.map(stampSpec), cities: cities.map(stampSpec) }
-  }, [index])
+    const { countries, cities, years } = collectStamps(index, picked)
+    return { countries: countries.map(stampSpec), cities: cities.map(stampSpec), years }
+  }, [index, picked])
+
+  // A year whose last trip has just been deleted or redated.
+  useEffect(() => {
+    if (all && picked !== null && !all.years.includes(picked)) setPicked(null)
+  }, [all, picked])
 
   const specs = all?.[kind] ?? []
 
@@ -72,14 +79,16 @@ export default function StampsRoute({ onLocked }: StampsProps) {
   const shareSheet = () => {
     if (!specs.length) return
     const svg = stampSheetSvg(specs, {
-      title: kind === 'countries' ? 'Countries' : 'Cities',
+      title: `${kind === 'countries' ? 'Countries' : 'Cities'}${picked ? ` ${picked}` : ''}`,
       subtitle: `${specs.length} STAMP${specs.length === 1 ? '' : 'S'}`,
     })
     // Keep the long side of the PNG under ~4,000 px: big enough to look sharp
     // on a phone, small enough for every share target to accept.
     const longSide = Math.max(...(svg.match(/viewBox="0 0 (\d+) (\d+)"/)?.slice(1).map(Number) ?? [1000]))
     const scale = Math.max(0.5, Math.min(2, 4000 / longSide))
-    void exportImage(svg, `passport-${kind}.png`, `My passport: ${specs.length} ${kind}`, scale, 'sheet')
+    const filename = `passport-${kind}${picked ? `-${picked}` : ''}.png`
+    const text = `My passport${picked ? ` in ${picked}` : ''}: ${specs.length} ${kind}`
+    void exportImage(svg, filename, text, scale, 'sheet')
   }
 
   if (isLoading || !all) {
@@ -116,6 +125,8 @@ export default function StampsRoute({ onLocked }: StampsProps) {
         </header>
 
         <div className="px-4">
+          {all.years.length > 0 && <YearRibbon years={all.years} value={picked} onChange={setPicked} />}
+
           <div role="tablist" aria-label="Stamps for" className="mb-4 inline-flex rounded-full bg-raise p-1">
             {(['countries', 'cities'] as const).map((k) => (
               <button
@@ -134,9 +145,17 @@ export default function StampsRoute({ onLocked }: StampsProps) {
 
           {specs.length === 0 ? (
             <div className="card p-8 text-center text-ink-dim">
-              <p className="font-display text-lg text-ink">No stamps yet</p>
-              <p className="mt-1 text-sm">Add a memory on the globe and its {kind === 'countries' ? 'country' : 'city'} gets a stamp here.</p>
-              <Link to="/?add=1" className="btn btn-primary mt-4 inline-flex">Add a memory</Link>
+              {picked ? (
+                <p className="font-display text-lg text-ink">
+                  No {kind === 'countries' ? 'country' : 'city'} stamps in {picked}
+                </p>
+              ) : (
+                <>
+                  <p className="font-display text-lg text-ink">No stamps yet</p>
+                  <p className="mt-1 text-sm">Add a memory on the globe and its {kind === 'countries' ? 'country' : 'city'} gets a stamp here.</p>
+                  <Link to="/?add=1" className="btn btn-primary mt-4 inline-flex">Add a memory</Link>
+                </>
+              )}
             </div>
           ) : (
             <div
@@ -152,7 +171,7 @@ export default function StampsRoute({ onLocked }: StampsProps) {
                 >
                   <img
                     src={images.get(spec.subject.key)}
-                    alt={`${spec.subject.name} stamp, first visited ${formatVisitDate(spec.subject.firstOn, spec.subject.firstPrecision)}`}
+                    alt={`${spec.subject.name} stamp, ${picked ? 'visited' : 'first visited'} ${formatVisitDate(spec.subject.firstOn, spec.subject.firstPrecision)}`}
                     className="aspect-square w-full transition-transform group-hover:scale-[1.04] group-active:scale-95"
                     loading="lazy"
                     draggable={false}
@@ -166,7 +185,7 @@ export default function StampsRoute({ onLocked }: StampsProps) {
           )}
 
           <p className="mt-4 pb-6 text-center text-xs text-ink-faint">
-            Each stamp is dated with your first visit. Its ink colour tells the continent.
+            Each stamp is dated with your first visit{picked ? ` in ${picked}` : ''}. Its ink colour tells the continent.
           </p>
         </div>
       </div>
@@ -174,6 +193,7 @@ export default function StampsRoute({ onLocked }: StampsProps) {
       {open && (
         <StampSheet
           spec={open}
+          year={picked}
           busy={busy === open.subject.key}
           onClose={() => setOpen(null)}
           onExport={() =>
@@ -197,13 +217,51 @@ export default function StampsRoute({ onLocked }: StampsProps) {
   )
 }
 
+/** Round year buttons, latest first, on a strip that scrolls sideways as they add up. */
+function YearRibbon({
+  years,
+  value,
+  onChange,
+}: {
+  years: number[]
+  value: number | null
+  onChange: (year: number | null) => void
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Stamps from"
+      className="-mx-4 mb-2 flex gap-2 overflow-x-auto overscroll-x-contain px-4 pt-1 pb-3 [scrollbar-width:thin]"
+    >
+      {[null, ...years].map((year) => (
+        <button
+          key={year ?? 'all'}
+          aria-pressed={value === year}
+          onClick={(e) => {
+            onChange(year)
+            // Brings a half-hidden year fully in, and its neighbour into reach.
+            e.currentTarget.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' })
+          }}
+          className={`grid h-14 w-14 shrink-0 place-items-center rounded-full border text-sm font-semibold tabular-nums transition active:scale-95 ${
+            value === year ? 'border-accent bg-accent text-void' : 'border-line bg-raise text-ink-dim'
+          }`}
+        >
+          {year ?? 'All'}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 function StampSheet({
   spec,
+  year,
   busy,
   onClose,
   onExport,
 }: {
   spec: StampSpec
+  year: number | null
   busy: boolean
   onClose: () => void
   onExport: () => void
@@ -247,7 +305,7 @@ function StampSheet({
               {flagEmoji(s.countryCode ?? '')} {s.name}
             </h2>
             <p className="mt-1 text-sm text-ink-dim">
-              First stamped {formatVisitDate(s.firstOn, s.firstPrecision)} · {s.visits} {s.visits === 1 ? 'memory' : 'memories'}
+              {year ? 'Stamped' : 'First stamped'} {formatVisitDate(s.firstOn, s.firstPrecision)} · {s.visits} {s.visits === 1 ? 'memory' : 'memories'}
               {s.kind === 'country' && s.cities > 0 && ` · ${s.cities} ${s.cities === 1 ? 'city' : 'cities'}`}
             </p>
           </div>

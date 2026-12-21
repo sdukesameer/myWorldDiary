@@ -12,9 +12,10 @@ import TimelineScrubber from '@/components/TimelineScrubber'
 import { useAtlas, ATLAS_KEY } from '@/hooks/useAtlas'
 import { useIsDesktop } from '@/hooks/useIsDesktop'
 import { UnauthorizedError, api } from '@/lib/api'
-import TagFilter from '@/components/TagFilter'
+import ShowFilter from '@/components/ShowFilter'
+import type { CityOption, Show } from '@/components/ShowFilter'
 import PlaceSearch from '@/components/PlaceSearch'
-import { filterIndex, buildGeo } from '@/lib/atlas'
+import { boundsOf, filterIndex, buildGeo } from '@/lib/atlas'
 import { visitedCities } from '@/lib/cityGroups'
 import Toast from '@/components/Toast'
 import LoginDialog from '@/components/LoginDialog'
@@ -88,6 +89,8 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
   /** Text to open the search with: a place shared into the app. */
   const [searchSeed, setSearchSeed] = useState('')
   const [tag, setTag] = useState<string | null>(null)
+  /** Countries only, cities only, or one city's places. */
+  const [show, setShow] = useState<Show>({ kind: 'all' })
   /** A single year to show, instead of everything up to a cutoff. */
   const [year, setYear] = useState<number | null>(null)
   const [searching, setSearching] = useState(false)
@@ -378,19 +381,68 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
     () => (pendingDelete ? new Set([pendingDelete.id]) : undefined),
     [pendingDelete],
   )
-  const view = useMemo(
-    () => (index ? filterIndex(index, { tag, year, hideVisitIds: hidden }) : null),
-    [index, tag, year, hidden],
+  // Grouped over the whole diary, so filtering never moves a place to another city.
+  const cityOf = useMemo(() => (index ? visitedCities(index) : null), [index])
+
+  /** Every city there is to pick, alphabetical within its country. */
+  const cityOptions = useMemo(() => {
+    const options = new Map<string, CityOption>()
+    for (const [placeId, city] of cityOf ?? []) {
+      const option = options.get(city.key)
+      if (option) option.places += 1
+      else {
+        const countryName = index?.placesById.get(placeId)?.countryName ?? 'Elsewhere'
+        options.set(city.key, { ...city, countryName, places: 1 })
+      }
+    }
+    return [...options.values()].sort(
+      (a, b) => a.countryName.localeCompare(b.countryName) || a.name.localeCompare(b.name),
+    )
+  }, [cityOf, index])
+
+  const cityKey = show.kind === 'city' ? show.key : null
+  const cityName = cityOptions.find((c) => c.key === cityKey)?.name ?? null
+
+  // A city whose last entry has gone, like a tag or a year.
+  useEffect(() => {
+    if (index && cityKey && !cityName) setShow({ kind: 'all' })
+  }, [index, cityKey, cityName])
+
+  const cityPlaceIds = useMemo(
+    () => (cityKey ? new Set([...(cityOf ?? [])].filter(([, c]) => c.key === cityKey).map(([id]) => id)) : null),
+    [cityOf, cityKey],
   )
+
+  /** Picking a city flies to it. */
+  const focus = useMemo(() => {
+    if (!cityKey || !cityPlaceIds?.size || !index) return null
+    return { key: cityKey, bounds: boundsOf(index.payload.places.filter((p) => cityPlaceIds.has(p.id))) }
+  }, [cityKey, cityPlaceIds, index])
+
+  const onShowChange = useCallback(
+    (next: Show) => {
+      select(null)
+      setLeg(null)
+      // The scrubber may be parked before you ever went there, which would answer
+      // "show me Goa" with an empty map.
+      setTimeCutoff(null)
+      setShow(next)
+    },
+    [select],
+  )
+
+  const view = useMemo(
+    () => (index ? filterIndex(index, { tag, year, placeIds: cityPlaceIds, hideVisitIds: hidden }) : null),
+    [index, tag, year, cityPlaceIds, hidden],
+  )
+  const onlyTier = show.kind === 'tier' ? show.tier : null
   // Rebuilt only when something is actually filtered; otherwise the cached geo
   // from the query is reused untouched.
   const viewGeo = useMemo(
-    () => (view && view !== index ? buildGeo(view) : geo),
-    [view, index, geo],
+    () =>
+      view && cityOf && (view !== index || onlyTier) ? buildGeo(view, cityOf, onlyTier ?? 'spots') : geo,
+    [view, index, geo, cityOf, onlyTier],
   )
-
-  // Grouped over the whole diary, so filtering never moves a place to another city.
-  const cityOf = useMemo(() => (index ? visitedCities(index) : null), [index])
 
   /**
    * The four counts in the wordmark, for whatever is currently in view.
@@ -462,6 +514,10 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
         }
         timeCutoff={timeCutoff}
         showArcs={showArcs}
+        // One city shows its places from any height. A place opened from the
+        // countries or cities view has to be drawn, or you would land on nothing.
+        tier={show.kind === 'city' ? 'spots' : selected?.tier === 'spot' ? null : onlyTier}
+        focus={focus}
         bottomInset={sheetHeight}
         theme={theme}
       />
@@ -506,6 +562,7 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
               select(null)
               setLeg(null)
               setTag(null)
+              setShow({ kind: 'all' })
               setYear(null)
               setTimeCutoff(null)
               setHomeSignal((n) => n + 1)
@@ -527,13 +584,16 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
                 <b className="font-semibold text-ink-dim">{counts.places}</b>{' '}
                 {counts.places === 1 ? 'place' : 'places'}
               </span>
-              {(index.payload.wishes.length > 0 || tag || year) && (
-                <span className="block whitespace-nowrap">
-                  {year && `${year}`}
-                  {year && (index.payload.wishes.length > 0 || tag) && ' · '}
-                  {index.payload.wishes.length > 0 && `${index.payload.wishes.length} wished`}
-                  {index.payload.wishes.length > 0 && tag && ' · '}
-                  {tag && `#${tag}`}
+              {(index.payload.wishes.length > 0 || tag || year || cityName) && (
+                <span className="block truncate">
+                  {[
+                    cityName,
+                    year,
+                    index.payload.wishes.length > 0 && `${index.payload.wishes.length} wished`,
+                    tag && `#${tag}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </span>
               )}
             </p>
@@ -563,14 +623,16 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
             <div className="mx-auto grid h-11 w-11 place-items-center text-accent">
               <IconCompass size={40} />
             </div>
-            {tag || year ? (
+            {tag || year || cityName ? (
               <>
                 <p className="mt-2 font-medium">
-                  {tag && year
-                    ? `Nothing tagged #${tag} in ${year}`
-                    : tag
-                      ? `Nothing tagged #${tag}`
-                      : `Nothing recorded in ${year}`}
+                  {[
+                    tag ? `Nothing tagged #${tag}` : 'Nothing recorded',
+                    cityName && `in ${cityName}`,
+                    year && `in ${year}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
                 </p>
                 <p className="mt-1 text-sm text-ink-dim">
                   Clear the filter to see the whole globe again.
@@ -578,6 +640,7 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
                 <button
                   onClick={() => {
                     setTag(null)
+                    setShow({ kind: 'all' })
                     setYear(null)
                   }}
                   className="mt-3 rounded-xl bg-accent/15 px-4 py-2 text-sm font-medium text-accent"
@@ -654,7 +717,14 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
         )}
 
         <div className="flex items-end gap-2">
-        <TagFilter tags={tagCounts} active={tag} onChange={setTag} />
+        <ShowFilter
+          show={show}
+          onShowChange={onShowChange}
+          cities={cityOptions}
+          tags={tagCounts}
+          tag={tag}
+          onTagChange={setTag}
+        />
 
         {view.years.length >= 1 && (
           <div className="min-w-0 flex-1">
@@ -719,9 +789,10 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
           onClose={() => setSearching(false)}
           onPickExisting={(place) => {
             setSearching(false)
-            // Clearing the tag filter first, or the place you just searched for
+            // Clearing the filters first, or the place you just searched for
             // could be filtered out of the very view you are being sent to.
             setTag(null)
+            setShow({ kind: 'all' })
             select({
               tier: 'spot',
               id: place.id,

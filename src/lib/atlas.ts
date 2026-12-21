@@ -6,6 +6,8 @@ import type {
   AtlasVisit,
   AtlasWish,
 } from '@shared/types'
+import { visitedCities } from './cityGroups'
+import type { CityGroup } from './cityGroups'
 import { bowedArc, centroid, haversineKm, splitAntimeridian } from './geo'
 import { colourForDay, colourForGroup, groupVisits } from './grouping'
 import type { LngLat } from './geo'
@@ -253,6 +255,8 @@ export interface IndexFilter {
   tag?: string | null
   /** Keep only visits in this calendar year. null is every year. */
   year?: number | null
+  /** Keep only visits to these places. */
+  placeIds?: ReadonlySet<string> | null
   /** Drop these visit ids — used to hide an entry pending an undoable delete. */
   hideVisitIds?: ReadonlySet<string>
 }
@@ -271,8 +275,8 @@ export interface IndexFilter {
  * the wrong answer.
  */
 export function filterIndex(index: AtlasIndex, filter: IndexFilter): AtlasIndex {
-  const { tag, year, hideVisitIds } = filter
-  if (!tag && !year && !hideVisitIds?.size) return index
+  const { tag, year, placeIds, hideVisitIds } = filter
+  if (!tag && !year && !placeIds && !hideVisitIds?.size) return index
 
   // A year filter narrows the *index*, not the rendered layers. That matters:
   // filtering the layers by a timestamp range would keep a place whose first visit
@@ -285,6 +289,7 @@ export function filterIndex(index: AtlasIndex, filter: IndexFilter): AtlasIndex 
     (v) =>
       (!tag || v.tags.includes(tag)) &&
       (!yearPrefix || v.visitedOn.startsWith(yearPrefix)) &&
+      (!placeIds || placeIds.has(v.placeId)) &&
       !hideVisitIds?.has(v.id),
   )
   if (visits.length === index.payload.visits.length) return index
@@ -471,7 +476,21 @@ export function visitColours(index: AtlasIndex): Map<string, VisitColour> {
   return out
 }
 
-export function buildGeo(index: AtlasIndex): AtlasGeo {
+/** The three kinds of dot: see the zoom tiers in layers.ts. */
+export type GlobeTier = 'countries' | 'cities' | 'spots'
+
+/**
+ * `cityOf` should come from the whole diary when `index` is a filtered view of it,
+ * so that filtering never moves a place into a different city.
+ *
+ * `arcsBetween` joins the lines to that tier's dots. When only cities are drawn, a
+ * line has to end at a city rather than at a place that is not on the map.
+ */
+export function buildGeo(
+  index: AtlasIndex,
+  cityOf: Map<string, CityGroup> = visitedCities(index),
+  arcsBetween: GlobeTier = 'spots',
+): AtlasGeo {
   const colours = visitColours(index)
 
   // --- Tier 3: the exact places, shown from zoom 10 up ---------------------
@@ -511,8 +530,8 @@ export function buildGeo(index: AtlasIndex): AtlasGeo {
   // --- Tier 2: cities, zoom 4-10 ------------------------------------------
   const cities = aggregate(
     index,
-    (p) => (p.cityName ? `${p.countryCode ?? '??'}:${p.cityName}` : null),
-    (p) => p.cityName ?? p.name,
+    (p) => cityOf.get(p.id)?.key ?? null,
+    (p) => cityOf.get(p.id)?.name ?? p.name,
     colours,
   ).map((b) => {
     const c = centroid(b.points)
@@ -559,6 +578,20 @@ export function buildGeo(index: AtlasIndex): AtlasGeo {
     })
   })
 
+  let anchorOf: ((place: AtlasPlace) => ArcAnchor | null) | undefined
+  if (arcsBetween !== 'spots') {
+    const dots = arcsBetween === 'cities' ? cities : countries
+    const byId = new Map(
+      dots.map((f) => {
+        const [lng, lat] = f.geometry.coordinates as [number, number]
+        const id = String(f.properties!.id)
+        return [id, { id, name: String(f.properties!.name), lng, lat }]
+      }),
+    )
+    anchorOf = (p) =>
+      byId.get(arcsBetween === 'cities' ? `city:${cityOf.get(p.id)?.key}` : `country:${p.countryCode}`) ?? null
+  }
+
   // --- Wishlist: shown at every zoom, in its own colour --------------------
   const wishes: GeoJSON.Feature[] = []
   for (const wish of index.payload.wishes) {
@@ -582,7 +615,7 @@ export function buildGeo(index: AtlasIndex): AtlasGeo {
     spots: { type: 'FeatureCollection', features: spots },
     cities: { type: 'FeatureCollection', features: cities },
     countries: { type: 'FeatureCollection', features: countries },
-    arcs: buildArcs(index),
+    arcs: buildArcs(index, anchorOf),
     wishes: { type: 'FeatureCollection', features: wishes },
     // Your own named places. Not a tier and not filtered by the timeline: home is
     // where home is, whatever year you are looking at.
@@ -620,17 +653,29 @@ export function buildGeo(index: AtlasIndex): AtlasGeo {
  */
 const MIN_ARC_KM = 0.02
 
-export function buildArcs(index: AtlasIndex): GeoJSON.FeatureCollection {
+/** The dot a line starts or ends at. */
+interface ArcAnchor extends LngLat {
+  id: string
+  name: string
+}
+
+export function buildArcs(
+  index: AtlasIndex,
+  anchorOf: (place: AtlasPlace) => ArcAnchor | null = (place) => place,
+): GeoJSON.FeatureCollection {
   const features: GeoJSON.Feature[] = []
-  const hops = index.chronological
+  const hops = index.chronological.flatMap((visit) => {
+    const anchor = anchorOf(visit.place)
+    return anchor ? [{ ...visit, anchor }] : []
+  })
 
   for (let i = 1; i < hops.length; i++) {
     const from = hops[i - 1]!
     const to = hops[i]!
-    if (from.place.id === to.place.id) continue
+    if (from.anchor.id === to.anchor.id) continue
 
-    const a = { lng: from.place.lng, lat: from.place.lat }
-    const b = { lng: to.place.lng, lat: to.place.lat }
+    const a = { lng: from.anchor.lng, lat: from.anchor.lat }
+    const b = { lng: to.anchor.lng, lat: to.anchor.lat }
     const km = haversineKm(a, b)
     if (km < MIN_ARC_KM) continue
 
@@ -653,18 +698,18 @@ export function buildArcs(index: AtlasIndex): GeoJSON.FeatureCollection {
           toId: to.place.id,
           // Both ends by name, so tapping a line can offer you somewhere to go
           // without a second lookup.
-          fromName: from.place.name,
-          toName: to.place.name,
+          fromName: from.anchor.name,
+          toName: to.anchor.name,
           // And both ends by coordinate. These have to travel with the arc rather
           // than be read back off its geometry: MapLibre serves a GeoJSON source as
           // tiles, so `querySourceFeatures` hands back a line *clipped to the tile*
           // — and the first vertex of that is wherever the line crossed into the
           // tile, not where the journey started. That put the origin ring out in
           // the middle of the sea.
-          fromLng: from.place.lng,
-          fromLat: from.place.lat,
-          toLng: to.place.lng,
-          toLat: to.place.lat,
+          fromLng: a.lng,
+          fromLat: a.lat,
+          toLng: b.lng,
+          toLat: b.lat,
           at: toUnix(to.visitedOn),
           km: Math.round(km),
           tripId: to.tripId,
@@ -679,4 +724,17 @@ export function buildArcs(index: AtlasIndex): GeoJSON.FeatureCollection {
 /** Inclusive unix-second bounds for a year, used by the timeline scrubber. */
 export function yearBounds(year: number): [number, number] {
   return [Date.UTC(year, 0, 1) / 1000, Date.UTC(year, 11, 31) / 1000 + DAY - 1]
+}
+
+/** South-west and north-east corners of a set of places. */
+export function boundsOf(points: LngLat[]): [[number, number], [number, number]] {
+  // Longitudes are measured from the first point, so a group that straddles the
+  // antimeridian (Fiji) gives a small box rather than one right round the world.
+  const origin = points[0]?.lng ?? 0
+  const lngs = points.map((p) => origin + ((((p.lng - origin + 180) % 360) + 360) % 360) - 180)
+  const lats = points.map((p) => p.lat)
+  return [
+    [Math.min(...lngs), Math.min(...lats)],
+    [Math.max(...lngs), Math.max(...lats)],
+  ]
 }

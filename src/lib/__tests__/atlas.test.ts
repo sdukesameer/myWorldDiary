@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AtlasPayload, AtlasPin, AtlasPlace, AtlasVisit } from '@shared/types'
 import {
+  boundsOf,
   buildArcs,
   buildGeo,
   buildIndex,
@@ -372,5 +373,43 @@ describe('buildGeo', () => {
 
   it('marks the home pin', () => {
     expect(buildGeo(index).pins.features[0]!.properties!.isHome).toBe(true)
+  })
+})
+
+describe('showing one tier or one city', () => {
+  const index = buildIndex(
+    payload({
+      places: [
+        place('fort', 77.24, 28.66, { cityName: 'Chandni Chowk' }),
+        place('gate', 77.23, 28.61, { cityName: 'New Delhi' }),
+        place('taj', 78.04, 27.17, { cityName: 'Agra' }),
+      ],
+      visits: [visit('v1', 'fort', '2026-03-01'), visit('v2', 'gate', '2026-03-02'), visit('v3', 'taj', '2026-03-03')],
+    }),
+  )
+
+  it('draws grouped cities, not wards', () => {
+    expect(buildGeo(index).cities.features.map((f) => f.properties!.name)).toEqual(['Delhi', 'Agra'])
+  })
+
+  it('joins the lines to the dots being shown', () => {
+    const geo = buildGeo(index, undefined, 'cities')
+    expect(geo.arcs.features).toHaveLength(1)
+    const arc = geo.arcs.features[0]!.properties!
+    expect([arc.fromName, arc.toName]).toEqual(['Delhi', 'Agra'])
+    const [lng, lat] = (geo.cities.features[0]!.geometry as GeoJSON.Point).coordinates
+    expect([arc.fromLng, arc.fromLat]).toEqual([lng, lat])
+    expect(buildGeo(index, undefined, 'countries').arcs.features).toHaveLength(0)
+  })
+
+  it('narrows to a set of places', () => {
+    const view = filterIndex(index, { placeIds: new Set(['fort', 'gate']) })
+    expect(view.chronological.map((v) => v.id)).toEqual(['v1', 'v2'])
+  })
+
+  it('boxes places, across the antimeridian too', () => {
+    expect(boundsOf([{ lng: 73, lat: 15 }, { lng: 74, lat: 16 }])).toEqual([[73, 15], [74, 16]])
+    const [[west], [east]] = boundsOf([{ lng: 179, lat: -17 }, { lng: -179, lat: -16 }])
+    expect(east - west).toBeCloseTo(2)
   })
 })

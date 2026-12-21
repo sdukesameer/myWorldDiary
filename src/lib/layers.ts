@@ -189,6 +189,13 @@ function fadeBand(
   ] as unknown as number
 }
 
+/** The most opaque a zoom fade ever gets: what a layer uses when it never fades. */
+export function peakOpacity(value: unknown): unknown {
+  if (!Array.isArray(value) || value[0] !== 'interpolate') return value
+  // ['interpolate', ['linear'], ['zoom'], stop, opacity, stop, opacity, ...]
+  return Math.max(...value.slice(3).filter((_, i) => i % 2 === 1).map(Number))
+}
+
 /**
  * Marker sizes. One radius per tier, the same for every marker in it.
  *

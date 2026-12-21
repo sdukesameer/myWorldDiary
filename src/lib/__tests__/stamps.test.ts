@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import type { AtlasPayload } from '@shared/types'
+import { buildIndex } from '@/lib/atlas'
 import type { AtlasIndex, VisitWithPlace } from '@/lib/atlas'
 import { collectStamps, escapeXml, stampDate, stampFilename, stampSheetSvg, stampSpec, stampSvg } from '@/lib/stamps'
 import type { StampSubject } from '@/lib/stamps'
@@ -89,6 +91,7 @@ describe('collectStamps', () => {
     const kyoto = place('b', 'JP', 'Japan', 'Kyoto', 35.01, 135.77)
     const paris = place('c', 'FR', 'France', 'Paris', 48.86, 2.35)
     const index = {
+      payload: { pins: [] },
       chronological: [visit('1', '2019-04-01', tokyo), visit('2', '2019-04-05', kyoto), visit('3', '2022-06-01', paris), visit('4', '2023-01-01', tokyo)],
     } as unknown as AtlasIndex
 
@@ -102,5 +105,44 @@ describe('collectStamps', () => {
       ['Kyoto', 1],
       ['Paris', 1],
     ])
+  })
+})
+
+describe('collectStamps, by year and without home', () => {
+  const place = (id: string, name: string, lat: number, lng: number) => ({
+    id, name, kind: 'spot', parentId: null, lat, lng, countryCode: 'IN', countryName: 'India', cityName: name,
+    photoUrl: null, photoAttribution: null, photoSource: null,
+  })
+  const visit = (id: string, placeId: string, visitedOn: string) => ({
+    id, placeId, tripId: null, visitedOn, endedOn: null, precision: 'day', title: null, notes: null, rating: null,
+    tags: [], source: 'manual',
+  })
+  const diary = (pins: unknown[]) =>
+    buildIndex({
+      places: [place('d', 'Dhanbad', 23.8, 86.43), place('k', 'Kolkata', 22.56, 88.36), place('g', 'Panaji', 15.49, 73.83)],
+      visits: [visit('1', 'k', '2024-05-01'), visit('2', 'd', '2025-04-12'), visit('3', 'k', '2026-03-25'), visit('4', 'g', '2026-09-27')],
+      trips: [], wishes: [], pins, generatedAt: 0,
+    } as unknown as AtlasPayload)
+  const home = { id: 'h', label: 'Home', icon: 'home', lat: 23.79, lng: 86.44, isHome: true }
+
+  it('leaves out the city the home pin is in, and years spent only there', () => {
+    const { cities, years } = collectStamps(diary([home]))
+    expect(cities.map((c) => c.name)).toEqual(['Kolkata', 'Goa'])
+    expect(years).toEqual([2026, 2024])
+  })
+
+  it('hides nothing without a home pin', () => {
+    expect(collectStamps(diary([])).cities.map((c) => c.name)).toEqual(['Kolkata', 'Dhanbad', 'Goa'])
+    expect(collectStamps(diary([{ ...home, isHome: false }])).cities).toHaveLength(3)
+  })
+
+  it('narrows to one year, dated within it, and still lists every year', () => {
+    const { cities, countries, years } = collectStamps(diary([home]), 2026)
+    expect(cities.map((c) => [c.name, c.firstOn, c.visits])).toEqual([
+      ['Kolkata', '2026-03-25', 1],
+      ['Goa', '2026-09-27', 1],
+    ])
+    expect(countries.map((c) => [c.firstOn, c.cities])).toEqual([['2026-03-25', 2]])
+    expect(years).toEqual([2026, 2024])
   })
 })

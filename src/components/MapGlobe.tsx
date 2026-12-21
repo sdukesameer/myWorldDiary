@@ -1,6 +1,6 @@
 import { useEffect, useRef, useCallback } from 'react'
 import maplibregl from 'maplibre-gl'
-import type { AtlasGeo } from '@/lib/atlas'
+import type { AtlasGeo, GlobeTier } from '@/lib/atlas'
 import {
   INTERACTIVE_LAYERS,
   LAYERS,
@@ -10,6 +10,7 @@ import {
   countryLayers,
   pinLayers,
   legEndLayers,
+  peakOpacity,
   spotLayers,
   wishLayers,
 } from '@/lib/layers'
@@ -187,6 +188,10 @@ interface MapGlobeProps {
   /** Unix seconds. Features later than this are hidden. null shows everything. */
   timeCutoff: number | null
   showArcs: boolean
+  /** Draw only this tier, at every zoom. null lets the zoom decide. */
+  tier: GlobeTier | null
+  /** Brings an area into view whenever `key` changes to a new value. */
+  focus: { key: string; bounds: [[number, number], [number, number]] } | null
   /** Shrinks the usable map area so flyTo centres above an open bottom sheet. */
   bottomInset: number
   /** Swaps the basemap and the marker palette together. */
@@ -202,6 +207,13 @@ const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: 
  * that lands somewhere subtly different from where you started is not a reset.
  */
 const INITIAL_VIEW = { center: [78, 22] as [number, number], zoom: 1.6 }
+
+/** Which tier each tappable dot belongs to. */
+const TIER_OF_DOT: Partial<Record<string, GlobeTier>> = {
+  [LAYERS.countryDot]: 'countries',
+  [LAYERS.cityDot]: 'cities',
+  [LAYERS.spotDot]: 'spots',
+}
 
 /** The two passes that draw every line, and share the timeline filter. */
 const ARC_LAYERS = [LAYERS.arcsCasing, LAYERS.arcsLine] as const
@@ -221,6 +233,8 @@ export default function MapGlobe({
   onLongPress,
   timeCutoff,
   showArcs,
+  tier,
+  focus,
   bottomInset,
   theme,
 }: MapGlobeProps) {
@@ -247,6 +261,8 @@ export default function MapGlobe({
   timeCutoffRef.current = timeCutoff
   const showArcsRef = useRef(showArcs)
   showArcsRef.current = showArcs
+  const tierRef = useRef(tier)
+  tierRef.current = tier
 
   const applySources = useCallback((map: maplibregl.Map) => {
     const data = geoRef.current
@@ -346,6 +362,7 @@ export default function MapGlobe({
       // are re-applied here or the map silently reverts to "show everything".
       applyTimeFilter(map, timeCutoffRef.current)
       applyArcVisibility(map, showArcsRef.current)
+      applyTier(map, tierRef.current, themeRef.current)
       readyRef.current = true
     }
 
@@ -447,7 +464,11 @@ export default function MapGlobe({
 
     map.on('click', (e) => {
       const hits = map.queryRenderedFeatures(e.point, {
-        layers: INTERACTIVE_LAYERS as unknown as string[],
+        // A tier filtered off the map is transparent, not gone, so it is skipped here.
+        layers: INTERACTIVE_LAYERS.filter((id) => {
+          const dotTier = TIER_OF_DOT[id]
+          return !dotTier || tierRef.current === null || dotTier === tierRef.current
+        }),
       })
       const hit = hits[0]
       if (!hit) {
@@ -639,6 +660,31 @@ export default function MapGlobe({
     if (!map || !readyRef.current) return
     applyArcVisibility(map, showArcs)
   }, [showArcs, geo])
+
+  // --- which tier is drawn --------------------------------------------------
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !readyRef.current) return
+    applyTier(map, tier, themeRef.current)
+  }, [tier])
+
+  // --- bringing an area into view -------------------------------------------
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !readyRef.current || !focus) return
+    // flyTo leaves its padding behind on the camera, and fitBounds would add its
+    // own on top of the space a closed sheet no longer takes.
+    map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 })
+    map.fitBounds(focus.bounds, {
+      padding: { top: 110, bottom: 200, left: 56, right: 72 },
+      maxZoom: 13,
+      speed: 1.1,
+      essential: true,
+    })
+    lastInteractionRef.current = performance.now()
+    // Only on a new key: a data refresh must not pull the camera back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.key])
 
   // --- the highlighted leg --------------------------------------------------
   useEffect(() => {
@@ -856,6 +902,34 @@ function applyTimeFilter(map: maplibregl.Map, timeCutoff: number | null) {
   }
   for (const id of ARC_LAYERS) {
     if (map.getLayer(id)) map.setFilter(id, arcFilter as never)
+  }
+}
+
+/**
+ * Draws one tier at every zoom, or hands the choice back to the zoom.
+ *
+ * By opacity rather than `visibility`: MapLibre leaves a hidden layer out of the tile
+ * index that taps are looked up in, and tiles already loaded can keep that gap after
+ * the layer is shown again, giving dots you can see but not open.
+ *
+ * Module-level for the same reason as `applyTimeFilter`: a theme swap discards the
+ * layers, so this has to run again on the new ones.
+ */
+function applyTier(map: maplibregl.Map, tier: GlobeTier | null, theme: MapTheme) {
+  const tiers = { countries: countryLayers(theme), cities: cityLayers(theme), spots: spotLayers(theme) }
+  const basemapLabels = map.getStyle().layers.find((l) => l.type === 'symbol' && !l.id.startsWith('mwd-'))?.id
+  for (const [name, specs] of Object.entries(tiers)) {
+    for (const spec of specs) {
+      if (!map.getLayer(spec.id)) continue
+      // The topmost label wins a collision. With one tier on show its names are the
+      // point, so they go above the basemap's; otherwise they return below them.
+      if (spec.type === 'symbol') map.moveLayer(spec.id, tier === name ? undefined : basemapLabels)
+      for (const [property, value] of Object.entries(spec.paint ?? {})) {
+        if (!property.endsWith('opacity')) continue
+        const opacity = tier === null ? value : tier === name ? peakOpacity(value) : 0
+        map.setPaintProperty(spec.id, property as never, opacity as never)
+      }
+    }
   }
 }
 

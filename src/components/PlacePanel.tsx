@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import type { AtlasPlace, AtlasTrip, AtlasVisit } from '@shared/types'
 import type { AtlasIndex, HomeCity } from '@/lib/atlas'
 import { formatVisitRange, homeCity, wishesNear } from '@/lib/atlas'
+import { visitedCities } from '@/lib/cityGroups'
 import { flagEmoji, formatKm, haversineKm } from '@/lib/geo'
 import { ApiError, api } from '@/lib/api'
 import {
@@ -509,16 +510,16 @@ function GroupDetail({
   onSelectFeature: (f: SelectedFeature) => void
   onClose: () => void
 }) {
-  // "country:IN" / "city:IN:New Delhi"
+  // "country:IN" / "city:<city group key>", whose key also starts with the country
   const [, ...rest] = selected.id.split(':')
   const countryCode = rest[0] ?? null
-  const cityName = selected.tier === 'city' ? rest.slice(1).join(':') : null
+  const cityKey = selected.tier === 'city' ? rest.join(':') : null
 
   const places = useMemo(() => {
+    const cityOf = cityKey === null ? null : visitedCities(index)
     return index.payload.places
       .filter((p) => {
-        if (p.countryCode !== countryCode) return false
-        if (cityName !== null && p.cityName !== cityName) return false
+        if (cityOf ? cityOf.get(p.id)?.key !== cityKey : p.countryCode !== countryCode) return false
         return (index.visitsByPlace.get(p.id)?.length ?? 0) > 0
       })
       .sort((a, b) => {
@@ -526,7 +527,7 @@ function GroupDetail({
         const bv = index.visitsByPlace.get(b.id)?.[0]?.visitedOn ?? ''
         return bv.localeCompare(av)
       })
-  }, [index, countryCode, cityName])
+  }, [index, countryCode, cityKey])
 
   const visitCount = places.reduce((n, p) => n + (index.visitsByPlace.get(p.id)?.length ?? 0), 0)
 

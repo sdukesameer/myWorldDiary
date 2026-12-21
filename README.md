@@ -47,7 +47,7 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 | 🖼️ **Page by page** | The passport as a photo album — one place per page, prev/next, by year or by trip |
 | 🗂️ **Spreadsheet import** | A CSV of names and dates; coordinates looked up and every row reviewed first |
 | 🔎 **Search** | One box for your own places *and* somewhere new — `⌘K` or `/`, Enter to open |
-| 🏷️ **Tag filter** | Show only `#beach` — the pins, the arcs and the timeline all narrow with it |
+| 🏷️ **Show only** | Just countries, just cities, one city such as Goa with every place you went there, or a tag like `#beach` — the pins, the arcs and the timeline all narrow with it |
 | ☑️ **Bulk edit** | An entries page: filter, tick, and retag, redate, regroup or delete the lot in one go |
 | 🔗 **Duplicate finder** | The same doorway recorded twice, found and merged — nothing merges without your say |
 | 🧭 **Tap a line** | Highlights that leg and names both ends, so you can jump to either |
@@ -62,7 +62,7 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 | 📏 **Distance from home** | Every trip measured from where you live, not from wherever you happened to be last |
 | ↩️ **Undoable deletes** | Deleting an entry hides it and offers Undo for five seconds instead of asking first |
 | 🛂 **Passport** | Countries, cities, kilometres travelled, % of the world, flags collected, "on this day" |
-| 🖃 **Stamps** | An ink passport stamp for every country and city, dated with your first visit and coloured by continent. Nearby places share one: ten stops across Goa are a single Goa stamp. Share one, or a whole page, as a picture (share sheet on phones, PNG download elsewhere) |
+| 🖃 **Stamps** | An ink passport stamp for every country and city, dated with your first visit and coloured by continent. Nearby places share one: ten stops across Goa are a single Goa stamp. Flick through them by year. The city your home pin is in is left out. Share one, or a whole page, as a picture (share sheet on phones, PNG download elsewhere) |
 | 📷 **Your own photos** | Upload the picture you actually took — held in Netlify Blobs, free, no card. Or let Wikimedia find one, or paste a link |
 | 📥 **Takeout import** | Backfill years of travel from your Google Photos location metadata |
 | 📱 **Mobile-first** | Built and tested for iPhone Safari; installs to the home screen and opens instantly |
@@ -600,7 +600,7 @@ renamed to `VITE_*`. Move it back behind the API.
 src/
   components/   MapGlobe, BottomSheet, PlacePanel, PlaceForm, TimelineScrubber,
                 PasscodeGate, LoginDialog, ImportReview, BulkImport,
-                PassportPages, PlaceSearch, Settings, TagFilter, ThemeToggle,
+                PassportPages, PlaceSearch, Settings, ShowFilter, ThemeToggle,
                 Toast, icons
   lib/          atlas (GeoJSON + tier aggregation)  geo (haversine, bowed arcs)
                 duplicates (near-identical place detection)

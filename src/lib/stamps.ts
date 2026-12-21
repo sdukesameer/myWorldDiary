@@ -15,6 +15,8 @@
 import type { AtlasPlace } from '@shared/types'
 import type { AtlasIndex } from './atlas'
 import { visitedCities } from './cityGroups'
+import type { CityGroup } from './cityGroups'
+import { haversineKm } from './geo'
 import { continentOf } from './continents'
 import type { Continent } from './continents'
 
@@ -90,21 +92,61 @@ export function stampSpec(subject: StampSubject): StampSpec {
 
 /* ------------------------------------------------------------------------ */
 
+/** How near your home pin a visited place has to be to count as your home city. */
+const HOME_KM = 30
+
+/**
+ * The city your home pin is in, if you have set one and have been anywhere there.
+ *
+ * Only a pin you marked as home counts. The app can also guess a home from where
+ * you have most entries, but a wrong guess here would hide a real trip.
+ */
+function homeCityKey(index: AtlasIndex, cityOf: Map<string, CityGroup>): string | null {
+  const home = index.payload.pins.find((p) => p.isHome)
+  if (!home) return null
+  let key: string | null = null
+  let closest = HOME_KM
+  for (const [placeId, group] of cityOf) {
+    const place = index.placesById.get(placeId)
+    const km = place ? haversineKm(home, place) : Infinity
+    if (km <= closest) {
+      closest = km
+      key = group.key
+    }
+  }
+  return key
+}
+
 /**
  * Everything you have stamps for, oldest first.
  *
- * Cities are grouped by distance rather than by `cityName`: see cityGroups.ts.
+ * Cities are grouped by distance rather than by `cityName`: see cityGroups.ts. The
+ * city you live in gets no stamp, because nobody stamps your passport for going home.
+ *
+ * With a `year`, only that year's visits count, and each stamp carries its first
+ * date in that year. `years` always lists every year with a trip, latest first.
  */
-export function collectStamps(index: AtlasIndex): { countries: StampSubject[]; cities: StampSubject[] } {
+export function collectStamps(
+  index: AtlasIndex,
+  year: number | null = null,
+): { countries: StampSubject[]; cities: StampSubject[]; years: number[] } {
   type Acc = { first: { on: string; precision: StampSubject['firstPrecision']; place: AtlasPlace }; visits: number; cities: Set<string> }
   const countries = new Map<string, Acc>()
   const cities = new Map<string, Acc & { name: string; code: string | null; countryName: string | null }>()
 
   const cityOf = visitedCities(index)
+  const homeKey = homeCityKey(index, cityOf)
+  const years = new Set<number>()
 
   for (const v of index.chronological) {
     const place = v.place
-    const city = cityOf.get(place.id)
+    const group = cityOf.get(place.id)
+    const atHome = homeKey !== null && group?.key === homeKey
+    const city = atHome ? undefined : group
+    const visitYear = Number(v.visitedOn.slice(0, 4))
+    if (!atHome) years.add(visitYear)
+    if (year !== null && visitYear !== year) continue
+
     const touch = <T extends Acc>(map: Map<string, T>, key: string, make: () => T) => {
       let a = map.get(key)
       if (!a) map.set(key, (a = make()))
@@ -130,6 +172,7 @@ export function collectStamps(index: AtlasIndex): { countries: StampSubject[]; c
   }
 
   return {
+    years: [...years].sort((a, b) => b - a),
     countries: [...countries.entries()].map(([code, a]) => ({
       kind: 'country' as const,
       key: code,
