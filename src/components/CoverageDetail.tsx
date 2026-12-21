@@ -4,6 +4,7 @@ import type { AtlasIndex } from '@/lib/atlas'
 import { formatVisitDate } from '@/lib/atlas'
 import { codesIn, countryName } from '@/lib/continents'
 import type { Continent } from '@/lib/continents'
+import { visitedCities } from '@/lib/cityGroups'
 import { flagEmoji, haversineKm } from '@/lib/geo'
 import { IconPin, IconX } from '@/components/icons'
 
@@ -241,6 +242,7 @@ function countryData(index: AtlasIndex, code: string): Shaped {
   const name = places[0]?.countryName ?? countryName(code)
 
   let visitCount = 0
+  const cityOf = visitedCities(index)
   const byCity = new Map<string, CityTile>()
   let first = ''
   const lats: number[] = []
@@ -261,7 +263,8 @@ function countryData(index: AtlasIndex, code: string): Shaped {
 
     // Places with no city of their own are their own entry rather than being
     // dropped: a national park is somewhere you went, and it belongs in the grid.
-    const key = place.cityName ?? `place:${place.id}`
+    const city = cityOf.get(place.id)
+    const key = city?.key ?? `place:${place.id}`
     const existing = byCity.get(key)
     if (existing) {
       existing.placeCount += 1
@@ -274,7 +277,7 @@ function countryData(index: AtlasIndex, code: string): Shaped {
     } else {
       byCity.set(key, {
         key,
-        name: place.cityName ?? place.name,
+        name: city?.name ?? place.name,
         placeCount: 1,
         visitCount: visits.length,
         photoUrl: place.photoUrl ?? null,

@@ -15,6 +15,7 @@ import { UnauthorizedError, api } from '@/lib/api'
 import TagFilter from '@/components/TagFilter'
 import PlaceSearch from '@/components/PlaceSearch'
 import { filterIndex, buildGeo } from '@/lib/atlas'
+import { visitedCities } from '@/lib/cityGroups'
 import Toast from '@/components/Toast'
 import LoginDialog from '@/components/LoginDialog'
 import { READ_ONLY_MESSAGE, canEdit } from '@/lib/access'
@@ -388,6 +389,9 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
     [view, index, geo],
   )
 
+  // Grouped over the whole diary, so filtering never moves a place to another city.
+  const cityOf = useMemo(() => (index ? visitedCities(index) : null), [index])
+
   /**
    * The four counts in the wordmark, for whatever is currently in view.
    *
@@ -403,11 +407,11 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
       if ((view?.visitsByPlace.get(place.id) ?? []).length === 0) continue
       places += 1
       if (place.countryCode) countries.add(place.countryCode)
-      // Keyed with the country, so a Springfield in two countries counts twice.
-      if (place.cityName) cities.add(`${place.countryCode ?? '??'}:${place.cityName}`)
+      const city = cityOf?.get(place.id)
+      if (city) cities.add(city.key)
     }
     return { countries: countries.size, cities: cities.size, places }
-  }, [view])
+  }, [view, cityOf])
 
   // "On this day", once per day, if it is switched on in settings.
   useEffect(() => {

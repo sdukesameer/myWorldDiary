@@ -14,6 +14,7 @@
  */
 import type { AtlasPlace } from '@shared/types'
 import type { AtlasIndex } from './atlas'
+import { visitedCities } from './cityGroups'
 import { continentOf } from './continents'
 import type { Continent } from './continents'
 
@@ -21,7 +22,7 @@ export type StampShape = 'circle' | 'oval' | 'rect' | 'octagon'
 
 export interface StampSubject {
   kind: 'country' | 'city'
-  /** Stable key: the country code, or `CC:City`. */
+  /** Stable key: the country code, or the city group's key. */
   key: string
   /** The big name on the stamp. */
   name: string
@@ -89,14 +90,21 @@ export function stampSpec(subject: StampSubject): StampSpec {
 
 /* ------------------------------------------------------------------------ */
 
-/** Everything you have stamps for, oldest first. */
+/**
+ * Everything you have stamps for, oldest first.
+ *
+ * Cities are grouped by distance rather than by `cityName`: see cityGroups.ts.
+ */
 export function collectStamps(index: AtlasIndex): { countries: StampSubject[]; cities: StampSubject[] } {
   type Acc = { first: { on: string; precision: StampSubject['firstPrecision']; place: AtlasPlace }; visits: number; cities: Set<string> }
   const countries = new Map<string, Acc>()
   const cities = new Map<string, Acc & { name: string; code: string | null; countryName: string | null }>()
 
+  const cityOf = visitedCities(index)
+
   for (const v of index.chronological) {
     const place = v.place
+    const city = cityOf.get(place.id)
     const touch = <T extends Acc>(map: Map<string, T>, key: string, make: () => T) => {
       let a = map.get(key)
       if (!a) map.set(key, (a = make()))
@@ -107,15 +115,14 @@ export function collectStamps(index: AtlasIndex): { countries: StampSubject[]; c
 
     if (place.countryCode) {
       const a = touch(countries, place.countryCode, () => ({ first, visits: 0, cities: new Set<string>() }))
-      if (place.cityName) a.cities.add(place.cityName)
+      if (city) a.cities.add(city.key)
     }
-    if (place.cityName) {
-      const key = `${place.countryCode ?? '??'}:${place.cityName}`
-      touch(cities, key, () => ({
+    if (city) {
+      touch(cities, city.key, () => ({
         first,
         visits: 0,
         cities: new Set<string>(),
-        name: place.cityName!,
+        name: city.name,
         code: place.countryCode,
         countryName: place.countryName,
       }))

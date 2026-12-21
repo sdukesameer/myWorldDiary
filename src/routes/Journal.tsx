@@ -4,6 +4,7 @@ import type { AtlasPlace } from '@shared/types'
 import { useAtlas } from '@/hooks/useAtlas'
 import type { AtlasIndex, VisitWithPlace } from '@/lib/atlas'
 import { formatVisitRange } from '@/lib/atlas'
+import { visitedCities } from '@/lib/cityGroups'
 import { UnauthorizedError, api } from '@/lib/api'
 import type { Access } from '@/lib/access'
 import { canEdit } from '@/lib/access'
@@ -79,6 +80,7 @@ function JournalBody({ index, editable }: { index: AtlasIndex; editable: boolean
   const trips = useMemo(() => tripStats(index).sort((a, b) => b.lastOn.localeCompare(a.lastOn)), [index])
 
   const stats = useMemo(() => {
+    const cityOf = visitedCities(index)
     const countries = new Set<string>()
     const cities = new Set<string>()
     let places = 0
@@ -86,7 +88,8 @@ function JournalBody({ index, editable }: { index: AtlasIndex; editable: boolean
       if (!(index.visitsByPlace.get(place.id) ?? []).length) continue
       places += 1
       if (place.countryCode) countries.add(place.countryCode)
-      if (place.cityName) cities.add(`${place.countryCode ?? '??'}:${place.cityName}`)
+      const city = cityOf.get(place.id)
+      if (city) cities.add(city.key)
     }
     return { countries: countries.size, cities: cities.size, places }
   }, [index])

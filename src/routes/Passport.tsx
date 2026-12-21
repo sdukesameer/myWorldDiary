@@ -9,6 +9,7 @@ import type { CoverageTarget } from '@/components/CoverageDetail'
 import type { AtlasPlace } from '@shared/types'
 import { useAtlas, ATLAS_KEY } from '@/hooks/useAtlas'
 import { formatVisitDate } from '@/lib/atlas'
+import { visitedCities } from '@/lib/cityGroups'
 import { continentOf, CONTINENTS } from '@/lib/continents'
 import type { Continent } from '@/lib/continents'
 import { flagEmoji, formatKm, haversineKm } from '@/lib/geo'
@@ -74,13 +75,15 @@ export default function PassportRoute({
     if (!index) return null
 
     const countries = new Map<string, { name: string; visits: number; firstOn: string }>()
+    const cityOf = visitedCities(index)
     const cities = new Set<string>()
 
     for (const place of index.payload.places) {
       const visits = index.visitsByPlace.get(place.id) ?? []
       if (!visits.length) continue
 
-      if (place.cityName) cities.add(`${place.countryCode ?? '??'}:${place.cityName}`)
+      const city = cityOf.get(place.id)
+      if (city) cities.add(city.key)
       if (!place.countryCode) continue
 
       const earliest = visits.reduce(
@@ -165,8 +168,8 @@ export default function PassportRoute({
      * country — so that is what gets counted.
      *
      * Counts, not percentages. There is no honest denominator for "how much of
-     * India" in this data: no table of Indian cities ships with the app, and
-     * inventing one would produce a number that looks precise and means nothing.
+     * India" in this data: the bundled city list only holds the big ones, and
+     * dividing by it would produce a number that looks precise and means nothing.
      */
     const coverage = new Map<
       string,
@@ -182,7 +185,8 @@ export default function PassportRoute({
         places: 0,
         visits: 0,
       }
-      if (place.cityName) row.cities.add(place.cityName)
+      const city = cityOf.get(place.id)
+      if (city) row.cities.add(city.key)
       row.places += 1
       row.visits += visits
       coverage.set(place.countryCode, row)

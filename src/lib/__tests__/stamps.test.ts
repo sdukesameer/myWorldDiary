@@ -77,17 +77,17 @@ describe('escaping', () => {
 
 describe('collectStamps', () => {
   it('collects one stamp per country and city, dated by the first visit', () => {
-    const place = (id: string, cc: string, country: string, city: string | null) => ({
-      id, name: city ?? country, kind: 'spot' as never, parentId: null, lat: 0, lng: 0,
+    const place = (id: string, cc: string, country: string, city: string | null, lat: number, lng: number) => ({
+      id, name: city ?? country, kind: 'spot' as never, parentId: null, lat, lng,
       countryCode: cc, countryName: country, cityName: city, photoUrl: null, photoAttribution: null, photoSource: null,
     })
     const visit = (id: string, on: string, p: ReturnType<typeof place>): VisitWithPlace => ({
       id, placeId: p.id, tripId: null, visitedOn: on, endedOn: null, precision: 'day',
       title: null, notes: null, rating: null, tags: [], source: 'manual', place: p,
     })
-    const tokyo = place('a', 'JP', 'Japan', 'Tokyo')
-    const kyoto = place('b', 'JP', 'Japan', 'Kyoto')
-    const paris = place('c', 'FR', 'France', 'Paris')
+    const tokyo = place('a', 'JP', 'Japan', 'Tokyo', 35.68, 139.69)
+    const kyoto = place('b', 'JP', 'Japan', 'Kyoto', 35.01, 135.77)
+    const paris = place('c', 'FR', 'France', 'Paris', 48.86, 2.35)
     const index = {
       chronological: [visit('1', '2019-04-01', tokyo), visit('2', '2019-04-05', kyoto), visit('3', '2022-06-01', paris), visit('4', '2023-01-01', tokyo)],
     } as unknown as AtlasIndex
@@ -97,10 +97,10 @@ describe('collectStamps', () => {
       ['JP', '2019-04-01', 3, 2],
       ['FR', '2022-06-01', 1, 1],
     ])
-    expect(cities.map((c) => [c.key, c.visits])).toEqual([
-      ['JP:Tokyo', 2],
-      ['JP:Kyoto', 1],
-      ['FR:Paris', 1],
+    expect(cities.map((c) => [c.name, c.visits])).toEqual([
+      ['Tokyo', 2],
+      ['Kyoto', 1],
+      ['Paris', 1],
     ])
   })
 })

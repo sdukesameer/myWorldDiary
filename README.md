@@ -62,7 +62,7 @@ Built to run entirely on free tiers, with **no service that requires a credit ca
 | 📏 **Distance from home** | Every trip measured from where you live, not from wherever you happened to be last |
 | ↩️ **Undoable deletes** | Deleting an entry hides it and offers Undo for five seconds instead of asking first |
 | 🛂 **Passport** | Countries, cities, kilometres travelled, % of the world, flags collected, "on this day" |
-| 🖃 **Stamps** | An ink passport stamp for every country and city, dated with your first visit and coloured by continent. Share one, or a whole page, as a picture (share sheet on phones, PNG download elsewhere) |
+| 🖃 **Stamps** | An ink passport stamp for every country and city, dated with your first visit and coloured by continent. Nearby places share one: ten stops across Goa are a single Goa stamp. Share one, or a whole page, as a picture (share sheet on phones, PNG download elsewhere) |
 | 📷 **Your own photos** | Upload the picture you actually took — held in Netlify Blobs, free, no card. Or let Wikimedia find one, or paste a link |
 | 📥 **Takeout import** | Backfill years of travel from your Google Photos location metadata |
 | 📱 **Mobile-first** | Built and tested for iPhone Safari; installs to the home screen and opens instantly |
@@ -448,6 +448,7 @@ Your travel history should never be trapped in a hosted database.
 | Map engine | **MapLibre GL JS v5** | Native globe projection. One library gives both the 3D globe and the zoomed street map |
 | Map tiles | **OpenFreeMap** | Genuinely free OpenStreetMap vector tiles: no API key, no registration, no request cap |
 | Geocoding | **Photon** + Nominatim | Free, key-less place search and reverse geocoding |
+| City list for stamps | **GeoNames** | Bundled, so grouping needs no lookups. City data © [GeoNames](https://www.geonames.org), CC BY 4.0 |
 | Photos | **Wikimedia Commons** | Free, key-less, and strong on landmarks. Only URLs are stored, never image bytes |
 | Hosting | **Netlify** | Static site plus serverless functions on one origin |
 
