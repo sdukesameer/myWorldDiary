@@ -107,8 +107,13 @@ export function dismissInstallNudge(): void {
   }
 }
 
-/** Clears the number on the home-screen icon, once the app has been looked at. */
+/**
+ * Marks every notification read, once the app has been looked at: empties the
+ * service worker's unread list (UNREAD_CACHE in public/sw.js) and clears the
+ * number on the home-screen icon.
+ */
 export function clearBadge(): void {
+  if ('caches' in window) void caches.delete('unread').catch(() => {})
   const nav = navigator as Navigator & { clearAppBadge?: () => Promise<void> }
   nav.clearAppBadge?.().catch(() => {})
 }

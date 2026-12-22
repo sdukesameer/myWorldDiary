@@ -22,6 +22,15 @@ const VERSION = 'v4'
 const SHELL_CACHE = `mwd-shell-${VERSION}`
 const DATA_CACHE = `mwd-data-${VERSION}`
 
+/**
+ * Which notifications have not been looked at yet: one JSON list of their tags.
+ *
+ * No `mwd-` prefix, so the activate handler leaves it alone and a deploy does not
+ * reset the count. src/lib/pwa.ts deletes it by this name when the app is opened.
+ */
+const UNREAD_CACHE = 'unread'
+const UNREAD_ENTRY = '/__unread'
+
 const SHELL_ASSETS = [
   '/',
   '/icon.svg',
@@ -88,13 +97,45 @@ self.addEventListener('push', (event) => {
     data: { url: safePath(data.url) },
   }
 
-  const badge = Number(data.badge)
-  const setBadge =
-    Number.isInteger(badge) && badge > 0 && self.navigator.setAppBadge
-      ? self.navigator.setAppBadge(badge).catch(() => {})
-      : Promise.resolve()
+  event.waitUntil(Promise.all([self.registration.showNotification(title, options), markUnread(options.tag)]))
+})
 
-  event.waitUntil(Promise.all([self.registration.showNotification(title, options), setBadge]))
+/** Counts a notification, unless the app is on screen as it arrives. */
+async function markUnread(tag) {
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+  if (windows.some((w) => w.visibilityState === 'visible')) return
+  await updateUnread((tags) => tags.add(tag))
+}
+
+let unreadQueue = Promise.resolve()
+
+/**
+ * Changes the unread list and puts its size on the app icon.
+ *
+ * Kept as tags rather than a number, because a notification that replaces an
+ * earlier one with the same tag is still only one. Kept in a cache rather than a
+ * variable, because the browser stops this worker between pushes. And queued,
+ * because two pushes arriving together would otherwise both read the same list.
+ */
+function updateUnread(change) {
+  unreadQueue = unreadQueue
+    .then(async () => {
+      const cache = await caches.open(UNREAD_CACHE)
+      const saved = await cache.match(UNREAD_ENTRY)
+      const tags = new Set(saved ? await saved.json() : [])
+      change(tags)
+      await cache.put(UNREAD_ENTRY, new Response(JSON.stringify([...tags])))
+      if (tags.size) await self.navigator.setAppBadge?.(tags.size)
+      else await self.navigator.clearAppBadge?.()
+    })
+    // The number is a nicety: it must never stop a notification from working.
+    .catch(() => {})
+  return unreadQueue
+}
+
+/** Swiped away counts as read. Not every browser reports this. */
+self.addEventListener('notificationclose', (event) => {
+  event.waitUntil(updateUnread((tags) => tags.delete(event.notification.tag)))
 })
 
 /** Only a path on this site; anything else (another origin, javascript:) is home. */
@@ -118,6 +159,7 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   const url = safePath(event.notification.data?.url)
 
+  event.waitUntil(updateUnread((tags) => tags.delete(event.notification.tag)))
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {

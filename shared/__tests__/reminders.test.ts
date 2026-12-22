@@ -90,7 +90,7 @@ describe('buildReminders', () => {
 
   it('words a single anniversary with the place, years ago and title', () => {
     const [m] = buildReminders(visits, [], on('2026-07-04'), { kinds: ['onThisDay'], discreet: false })
-    expect(m).toMatchObject({ title: 'On this day', url: '/?place=p-a', badge: 1 })
+    expect(m).toMatchObject({ title: 'On this day', url: '/?place=p-a' })
     expect(m!.body).toBe('3 years ago — Jaipur 🇮🇳: Pink city')
   })
 

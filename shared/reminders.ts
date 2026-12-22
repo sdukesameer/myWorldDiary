@@ -168,7 +168,6 @@ export function buildReminders(
         body,
         url: hits.length === 1 ? `/?place=${encodeURIComponent(first.placeId)}` : '/journal',
         tag: `mwd-on-this-day-${today.date}`,
-        badge: hits.length,
       })
     }
   }

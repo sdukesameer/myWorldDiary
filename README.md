@@ -256,7 +256,8 @@ Each device chooses its own hour and reminders; the server sends at that hour in
 device's own time zone, at most once a day. **iPhone/iPad** only allow notifications
 for apps added to the Home Screen (iOS 16.4+) — Settings shows how. Locking the diary
 on a device also turns that device's notifications off, because they carry your
-places. Without VAPID keys the switch falls back to a reminder shown when you open
+places. The app icon counts unread notifications where the device supports it, and
+opening the app clears the count. Without VAPID keys the switch falls back to a reminder shown when you open
 the app.
 
 ---

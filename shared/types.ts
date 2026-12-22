@@ -224,7 +224,6 @@ export interface PushMessage {
   body: string
   /** Where tapping it goes, always a same-origin path. */
   url: string
+  /** Replaces an earlier notification with the same tag, and counts as one unread. */
   tag: string
-  /** The number for the home-screen icon, where badging is supported. */
-  badge?: number
 }
