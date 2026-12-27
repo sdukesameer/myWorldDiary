@@ -17,7 +17,7 @@ vi.mock('@netlify/blobs', () => ({
     // Lags behind, as the real one may: only a strong read knows a file is gone.
     list: async () => ({ blobs: [{ key: 'lost/img_1.jpg' }, { key: 'here/img_1.jpg' }] }),
     getMetadata: async (key: string, opts?: { consistency?: string }) =>
-      files.has(key) || opts?.consistency !== 'strong' ? { metadata: {} } : null,
+      key.startsWith('slow') ? new Promise(() => {}) : files.has(key) || opts?.consistency !== 'strong' ? { metadata: {} } : null,
   }),
 }))
 
@@ -187,6 +187,38 @@ describe('photos you upload or remove', () => {
     await call(restore, 'POST', '/api/import', JSON.stringify({ version: 3, places }))
     expect((await photoOf('here'))?.photoUrl).toBe(places[0]!.photoUrl)
     expect(await photoOf('lost')).toMatchObject({ photoUrl: null, photoSource: null })
+  })
+
+  it('restores a backup when the photo store does not answer', async () => {
+    const real = setTimeout
+    const spy = vi.spyOn(globalThis, 'setTimeout')
+    spy.mockImplementation(((fn: () => void, ms?: number) => real(fn, ms === 5000 ? 0 : ms)) as typeof setTimeout)
+    const place = (id: string) => ({ id, name: id, kind: 'spot', lat: 2, lng: lng++, photoSource: 'upload', photoUrl: `/api/photo/file?key=${id}%2Fimg_1.jpg` })
+    const places = [place('slow'), place('lostToo')]
+    const res = await call(restore, 'POST', '/api/import', JSON.stringify({ version: 3, places }))
+    spy.mockRestore()
+    expect(res.status).toBe(200)
+    expect((await photoOf('slow'))?.photoUrl).toBe(places[0]!.photoUrl)
+    expect((await photoOf('lostToo'))?.photoUrl).toBeNull()
+  })
+
+  it('a photo you asked for leaves a pasted link alone, and a map tile replaces nothing', async () => {
+    const tile = 'https://tile.openstreetmap.org/15/1/1.png'
+    const link = { photoUrl: 'https://a.example/pasted.jpg', photoSource: 'manual' as const }
+    const good = { photoUrl: 'https://a.example/good.jpg', photoSource: 'wikimedia' as const }
+    await addPlace('pasted', link)
+    await addPlace('good', good)
+    await addPlace('blank')
+    const ask = async (name: string, photoUrl: string) =>
+      upsertPlace(getDb(), { kind: 'spot', name, lat: 1, lng: (await photoOf(name))!.lng, photoUrl, photoAuto: true, photoAsked: true })
+    await ask('pasted', 'https://a.example/asked.jpg')
+    expect(await photoOf('pasted')).toMatchObject(link)
+    await ask('good', tile)
+    expect(await photoOf('good')).toMatchObject(good)
+    await ask('blank', tile)
+    expect(await photoOf('blank')).toMatchObject({ photoUrl: tile, photoSource: 'staticmap' })
+    await ask('good', 'https://a.example/asked.jpg')
+    expect((await photoOf('good'))?.photoUrl).toBe('https://a.example/asked.jpg')
   })
 
   it('keeps a file another place still shows', async () => {

@@ -42,6 +42,9 @@ function safePhoto<T extends { photoUrl?: string | null; photoSource?: string | 
   return { ...row, photoUrl: null, photoSource: null }
 }
 
+/** The longest a restore waits on the photo store. */
+const PHOTO_CHECK_MS = 5000
+
 /**
  * Clears uploaded photos whose file is gone.
  *
@@ -55,21 +58,35 @@ async function withoutMissingUploads<T extends { photoUrl?: string | null }>(pla
   const gone = new Set<string>()
   const store = photoStore()
   // Asked file by file with a strong read: the store's list can still name a file
-  // deleted a moment ago. One that cannot be checked is kept.
-  for (let i = 0; i < keys.length; i += 25) {
-    await Promise.all(
-      keys.slice(i, i + 25).map(async (key) => {
-        const found = await store
-          .getMetadata(key, { consistency: 'strong' })
-          .catch(() => store.getMetadata(key))
-          .catch((err: unknown) => {
-            console.warn('[import] could not check an uploaded photo', err)
-            return undefined
-          })
-        if (found === null) gone.add(key)
-      }),
-    )
+  // deleted a moment ago. One that cannot be checked in time is kept, because the
+  // store retries for so long that a restore would otherwise run out of time.
+  let late = false
+  const check = async () => {
+    for (let i = 0; i < keys.length && !late; i += 25) {
+      await Promise.all(
+        keys.slice(i, i + 25).map(async (key) => {
+          const found = await store
+            .getMetadata(key, { consistency: 'strong' })
+            .catch(() => store.getMetadata(key))
+            .catch((err: unknown) => {
+              console.warn('[import] could not check an uploaded photo', err)
+              return undefined
+            })
+          if (found === null) gone.add(key)
+        }),
+      )
+    }
   }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      late = true
+      console.warn('[import] gave up checking uploaded photos')
+      resolve()
+    }, PHOTO_CHECK_MS)
+  })
+  await Promise.race([check(), limit])
+  clearTimeout(timer)
   return places.map((p) =>
     gone.has(uploadKey(p.photoUrl) ?? '') ? { ...p, photoUrl: null, photoSource: null, photoAttribution: null } : p,
   )

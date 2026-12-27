@@ -192,7 +192,7 @@ export interface VisitInput {
     photoUrl?: string | null
     /** The photo came with the place or a lookup, so it never replaces one you chose. */
     photoAuto?: boolean
-    /** You asked for that lookup, so it replaces anything but a photo you uploaded. */
+    /** You asked for that lookup, so it replaces a photo that was found, never one you chose. */
     photoAsked?: boolean
   }
   visitedOn: string

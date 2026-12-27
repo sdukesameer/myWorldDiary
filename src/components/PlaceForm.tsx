@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AtlasPlace, AtlasTrip, AtlasVisit, DatePrecision, GeocodeResult, VisitInput } from '@shared/types'
+import { latest } from '@/lib/latest'
 import { ApiError, api } from '@/lib/api'
 import { suggestTags } from '@/lib/tags'
 import { tagsFromOsm } from '@/lib/osmTags'
@@ -141,6 +142,7 @@ export default function PlaceForm({
   const placePhoto = useRef(initial.place?.photoUrl ?? '')
   /** The photo "Find one" brought back, which you asked for. */
   const askedPhoto = useRef('')
+  const [photoLookups] = useState(latest)
   const autoTagFor = useRef<string | null>(chosen?.label ?? null)
 
   const todayIso = today()
@@ -343,6 +345,7 @@ export default function PlaceForm({
 
   async function findPhoto() {
     if (!chosen || findingPhoto) return
+    const wanted = photoLookups.start()
     setRefinding(true)
     try {
       const result = await api.findPhoto(
@@ -350,15 +353,16 @@ export default function PlaceForm({
           ? { placeId: chosen.existingId, refresh: true }
           : { name: chosen.name, lat: chosen.lat, lng: chosen.lng },
       )
-      if (result.photoUrl) {
+      // A reply for a place you have since changed belongs to that place, not this one.
+      if (wanted() && result.photoUrl) {
         placePhoto.current = result.photoUrl
         askedPhoto.current = result.photoUrl
         setPhotoUrl(result.photoUrl)
       }
     } catch {
-      setError('Could not find a photo for that place.')
+      if (wanted()) setError('Could not find a photo for that place.')
     } finally {
-      setRefinding(false)
+      if (wanted()) setRefinding(false)
     }
   }
 
@@ -531,6 +535,8 @@ export default function PlaceForm({
                   type="button"
                   onClick={() => {
                     setChosen(null)
+                    photoLookups.cancel()
+                    setRefinding(false)
                     askedPhoto.current = ''
                     if (photoUrl === placePhoto.current) setPhotoUrl('')
                     changeQuery('')

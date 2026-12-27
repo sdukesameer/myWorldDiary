@@ -26,16 +26,18 @@ type SavedPhoto = Pick<typeof schema.places.$inferSelect, 'photoUrl' | 'photoSou
  * The photo fields to write for this input, or null to leave the row's photo alone.
  *
  * An automatic photo only ever fills a gap, unless you asked for it, and even then it
- * leaves an upload alone. The form sends one with every save, and letting it win would
+ * leaves an upload or a pasted link alone, and a map tile replaces nothing. The form sends one with every save, and letting it win would
  * swap out, and so delete, the photo you uploaded.
  */
 function photoChange(input: PlaceInput, saved?: SavedPhoto) {
   if (!input.photoUrl || input.photoUrl === saved?.photoUrl) return null
+  const found = input.photoUrl.startsWith('https://tile.openstreetmap.org/') ? 'staticmap' : 'wikimedia'
   if (input.photoAuto) {
-    const kept = input.photoAsked ? uploadKey(saved?.photoUrl) : saved?.photoUrl || saved?.photoSource === 'none'
+    const kept = input.photoAsked
+      ? saved?.photoUrl && (saved.photoSource === 'manual' || uploadKey(saved.photoUrl) || found === 'staticmap')
+      : saved?.photoUrl || saved?.photoSource === 'none'
     if (kept) return null
   }
-  const found = input.photoUrl.startsWith('https://tile.openstreetmap.org/') ? 'staticmap' : 'wikimedia'
   return {
     photoUrl: input.photoUrl,
     photoSource: input.photoAuto ? (found as 'staticmap' | 'wikimedia') : ('manual' as const),
