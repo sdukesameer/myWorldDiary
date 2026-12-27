@@ -192,13 +192,14 @@ describe('photos you upload or remove', () => {
   it('restores a backup when the photo store does not answer', async () => {
     const real = setTimeout
     const spy = vi.spyOn(globalThis, 'setTimeout')
-    spy.mockImplementation(((fn: () => void, ms?: number) => real(fn, ms === 5000 ? 0 : ms)) as typeof setTimeout)
+    spy.mockImplementation(((fn: () => void, ms?: number) => real(fn, ms === 2000 ? 0 : ms)) as typeof setTimeout)
     const place = (id: string) => ({ id, name: id, kind: 'spot', lat: 2, lng: lng++, photoSource: 'upload', photoUrl: `/api/photo/file?key=${id}%2Fimg_1.jpg` })
-    const places = [place('slow'), place('lostToo')]
+    // More than one batch, so a silent file must not stop the later ones.
+    const places = [...Array.from({ length: 30 }, (_, i) => place(`slow${i}`)), place('lostToo')]
     const res = await call(restore, 'POST', '/api/import', JSON.stringify({ version: 3, places }))
     spy.mockRestore()
     expect(res.status).toBe(200)
-    expect((await photoOf('slow'))?.photoUrl).toBe(places[0]!.photoUrl)
+    expect((await photoOf('slow0'))?.photoUrl).toBe(places[0]!.photoUrl)
     expect((await photoOf('lostToo'))?.photoUrl).toBeNull()
   })
 
@@ -209,10 +210,17 @@ describe('photos you upload or remove', () => {
     await addPlace('pasted', link)
     await addPlace('good', good)
     await addPlace('blank')
+    // Saved by an older version, which stored what it found as if you had pasted it.
+    await addPlace('oldTile', { photoUrl: tile, photoSource: 'manual' })
+    await addPlace('oldFound', { photoUrl: 'https://upload.wikimedia.org/a.jpg', photoSource: 'manual' })
     const ask = async (name: string, photoUrl: string) =>
       upsertPlace(getDb(), { kind: 'spot', name, lat: 1, lng: (await photoOf(name))!.lng, photoUrl, photoAuto: true, photoAsked: true })
     await ask('pasted', 'https://a.example/asked.jpg')
     expect(await photoOf('pasted')).toMatchObject(link)
+    for (const id of ['oldTile', 'oldFound']) {
+      await ask(id, 'https://a.example/asked.jpg')
+      expect(await photoOf(id)).toMatchObject({ photoUrl: 'https://a.example/asked.jpg', photoSource: 'wikimedia' })
+    }
     await ask('good', tile)
     expect(await photoOf('good')).toMatchObject(good)
     await ask('blank', tile)
