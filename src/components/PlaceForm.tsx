@@ -139,6 +139,8 @@ export default function PlaceForm({
   // The photo that came with the place rather than from you, so choosing a
   // different place drops it instead of saving it against the wrong one.
   const placePhoto = useRef(initial.place?.photoUrl ?? '')
+  /** The photo "Find one" brought back, which you asked for. */
+  const askedPhoto = useRef('')
   const autoTagFor = useRef<string | null>(chosen?.label ?? null)
 
   const todayIso = today()
@@ -350,6 +352,7 @@ export default function PlaceForm({
       )
       if (result.photoUrl) {
         placePhoto.current = result.photoUrl
+        askedPhoto.current = result.photoUrl
         setPhotoUrl(result.photoUrl)
       }
     } catch {
@@ -394,6 +397,7 @@ export default function PlaceForm({
             osmId: chosen.osmId,
             photoUrl: photoUrl.trim() || null,
             photoAuto: photoUrl === placePhoto.current,
+            photoAsked: photoUrl === askedPhoto.current,
           },
           notes.trim() || null,
         )
@@ -419,6 +423,7 @@ export default function PlaceForm({
         osmId: chosen.osmId,
         photoUrl: photoUrl.trim() || null,
         photoAuto: photoUrl === placePhoto.current,
+        photoAsked: photoUrl === askedPhoto.current,
       },
       visitedOn: normaliseDate(visitedOn, precision),
       endedOn: endedOn || null,
@@ -526,6 +531,7 @@ export default function PlaceForm({
                   type="button"
                   onClick={() => {
                     setChosen(null)
+                    askedPhoto.current = ''
                     if (photoUrl === placePhoto.current) setPhotoUrl('')
                     changeQuery('')
                     // A dropped pin goes back to its shortlist, which is asked for again.

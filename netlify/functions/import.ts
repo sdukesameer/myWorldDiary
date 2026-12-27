@@ -50,16 +50,29 @@ function safePhoto<T extends { photoUrl?: string | null; photoSource?: string | 
  * cleared one is simply looked up again.
  */
 async function withoutMissingUploads<T extends { photoUrl?: string | null }>(places: T[]): Promise<T[]> {
-  if (!places.some((p) => uploadKey(p.photoUrl))) return places
-  const stored = await photoStore()
-    .list()
-    .then(({ blobs }) => new Set(blobs.map((b) => b.key)))
-    .catch(() => null)
-  if (!stored) return places
-  return places.map((p) => {
-    const key = uploadKey(p.photoUrl)
-    return key && !stored.has(key) ? { ...p, photoUrl: null, photoSource: null, photoAttribution: null } : p
-  })
+  const keys = [...new Set(places.map((p) => uploadKey(p.photoUrl)).filter((k): k is string => k !== null))]
+  if (!keys.length) return places
+  const gone = new Set<string>()
+  const store = photoStore()
+  // Asked file by file with a strong read: the store's list can still name a file
+  // deleted a moment ago. One that cannot be checked is kept.
+  for (let i = 0; i < keys.length; i += 25) {
+    await Promise.all(
+      keys.slice(i, i + 25).map(async (key) => {
+        const found = await store
+          .getMetadata(key, { consistency: 'strong' })
+          .catch(() => store.getMetadata(key))
+          .catch((err: unknown) => {
+            console.warn('[import] could not check an uploaded photo', err)
+            return undefined
+          })
+        if (found === null) gone.add(key)
+      }),
+    )
+  }
+  return places.map((p) =>
+    gone.has(uploadKey(p.photoUrl) ?? '') ? { ...p, photoUrl: null, photoSource: null, photoAttribution: null } : p,
+  )
 }
 
 async function inBatches(db: Db, queries: BatchItem<'sqlite'>[]) {

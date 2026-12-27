@@ -14,7 +14,10 @@ vi.mock('@netlify/blobs', () => ({
   getStore: () => ({
     set: async (key: string, value: unknown) => void files.set(key, value),
     delete: async (key: string) => void files.delete(key),
-    list: async () => ({ blobs: [...files.keys()].map((key) => ({ key })) }),
+    // Lags behind, as the real one may: only a strong read knows a file is gone.
+    list: async () => ({ blobs: [{ key: 'lost/img_1.jpg' }, { key: 'here/img_1.jpg' }] }),
+    getMetadata: async (key: string, opts?: { consistency?: string }) =>
+      files.has(key) || opts?.consistency !== 'strong' ? { metadata: {} } : null,
   }),
 }))
 
@@ -103,7 +106,7 @@ describe('photos you upload or remove', () => {
     fn(new Request(`https://x.example${path}`, { method, body, headers: { 'content-type': type } }))
   const jpeg = () => new Uint8Array([0xff, 0xd8, 0xff, 0xe0])
   let lng = 100
-  async function addPlace(id: string, photo?: { photoUrl: string; photoSource: 'upload' | 'manual' }) {
+  async function addPlace(id: string, photo?: { photoUrl: string; photoSource: 'upload' | 'manual' | 'wikimedia' }) {
     await getDb().insert(schema.places).values({ id, name: id, kind: 'spot', lat: 1, lng: lng++, ...photo })
     await getDb().insert(schema.visits).values({ id: `visit-${id}`, placeId: id, visitedOn: '2026-01-01' })
   }
@@ -166,6 +169,17 @@ describe('photos you upload or remove', () => {
     expect(await photoOf('own')).toMatchObject({ photoUrl: null, photoSource: 'none' })
   })
 
+  it('saves a photo you asked for, but not over your upload', async () => {
+    const asked = { kind: 'spot' as const, lat: 3, photoUrl: 'https://a.example/asked.jpg', photoAuto: true, photoAsked: true }
+    await addPlace('asked')
+    await addPlace('askedOwn')
+    await call(photoUpload, 'DELETE', '/api/photo/upload?placeId=asked')
+    const own = await upload('askedOwn')
+    for (const id of ['asked', 'askedOwn']) await upsertPlace(getDb(), { ...asked, name: id, lat: 1, lng: (await photoOf(id))!.lng })
+    expect(await photoOf('asked')).toMatchObject({ photoUrl: asked.photoUrl, photoSource: 'wikimedia' })
+    expect(await photoOf('askedOwn')).toMatchObject({ photoUrl: own, photoSource: 'upload' })
+  })
+
   it('restoring a backup drops an upload whose file is gone', async () => {
     const place = (id: string, key: string) => ({ id, name: id, kind: 'spot', lat: 2, lng: lng++, photoSource: 'upload', photoUrl: `/api/photo/file?key=${encodeURIComponent(key)}` })
     files.set('here/img_1.jpg', 1)
@@ -185,7 +199,7 @@ describe('photos you upload or remove', () => {
   })
 
   it('merging keeps your upload over a photo that was found', async () => {
-    await addPlace('found', { photoUrl: 'https://a.example/found.jpg', photoSource: 'manual' })
+    await addPlace('found', { photoUrl: 'https://a.example/found.jpg', photoSource: 'wikimedia' })
     await addPlace('taken')
     const url = await upload('taken')
     await call(mergeApi, 'POST', '/api/places/merge', JSON.stringify({ keepId: 'found', dropId: 'taken' }))
@@ -193,9 +207,29 @@ describe('photos you upload or remove', () => {
     expect(stored('taken')).toHaveLength(1)
   })
 
-  it('merging moves the photo, or deletes it when the kept place has one', async () => {
+  it('merging keeps a link you pasted and a photo you removed', async () => {
     const merge = (keepId: string, dropId: string) =>
       call(mergeApi, 'POST', '/api/places/merge', JSON.stringify({ keepId, dropId }))
+    const auto = { photoUrl: 'https://a.example/auto.jpg', photoSource: 'wikimedia' as const }
+    const link = { photoUrl: 'https://a.example/link.jpg', photoSource: 'manual' as const }
+    await addPlace('linked', link)
+    await addPlace('uploaded')
+    await upload('uploaded')
+    expect((await merge('linked', 'uploaded')).status).toBe(409)
+    expect(await photoOf('linked')).toMatchObject(link)
+
+    for (const id of ['bare1', 'bare2', 'plain']) await addPlace(id)
+    for (const id of ['bare1', 'bare2']) await call(photoUpload, 'DELETE', `/api/photo/upload?placeId=${id}`)
+    await addPlace('auto', auto)
+    await merge('bare1', 'auto')
+    expect(await photoOf('bare1')).toMatchObject({ photoUrl: null, photoSource: 'none' })
+    await merge('plain', 'bare2')
+    expect(await photoOf('plain')).toMatchObject({ photoUrl: null, photoSource: 'none' })
+  })
+
+  it('merging moves the photo, or deletes it when the kept place has one', async () => {
+    const merge = (keepId: string, dropId: string, deletePhoto?: boolean) =>
+      call(mergeApi, 'POST', '/api/places/merge', JSON.stringify({ keepId, dropId, deletePhoto }))
     await addPlace('keep')
     await addPlace('dropA')
     await addPlace('dropB')
@@ -204,7 +238,14 @@ describe('photos you upload or remove', () => {
     await merge('keep', 'dropA')
     expect((await photoOf('keep'))?.photoUrl).toBe(url)
     expect(stored('dropA')).toHaveLength(1)
-    await merge('keep', 'dropB')
+    // Refused before anything moves, until you say the photo can go.
+    const refused = await merge('keep', 'dropB')
+    expect(refused.status).toBe(409)
+    expect(((await refused.json()) as { error: string }).error).toBe('photo_would_be_deleted')
+    expect(stored('dropB')).toHaveLength(1)
+    const [visit] = await getDb().select().from(schema.visits).where(eq(schema.visits.id, 'visit-dropB'))
+    expect(visit?.placeId).toBe('dropB')
+    expect((await merge('keep', 'dropB', true)).status).toBe(200)
     expect((await photoOf('keep'))?.photoUrl).toBe(url)
     expect(stored('dropB')).toHaveLength(0)
   })

@@ -2,7 +2,7 @@ import { and, eq, notInArray } from 'drizzle-orm'
 import type { Db } from './db.ts'
 import { schema } from './db.ts'
 import { newId, roundCoord } from './ids.ts'
-import { deleteUnusedUploads } from './photoStore.ts'
+import { deleteUnusedUploads, uploadKey } from './photoStore.ts'
 import type { PlaceKind } from '../../shared/types.ts'
 
 export interface PlaceInput {
@@ -17,6 +17,7 @@ export interface PlaceInput {
   osmId?: string | null
   photoUrl?: string | null
   photoAuto?: boolean
+  photoAsked?: boolean
 }
 
 type SavedPhoto = Pick<typeof schema.places.$inferSelect, 'photoUrl' | 'photoSource'>
@@ -24,12 +25,16 @@ type SavedPhoto = Pick<typeof schema.places.$inferSelect, 'photoUrl' | 'photoSou
 /**
  * The photo fields to write for this input, or null to leave the row's photo alone.
  *
- * An automatic photo only ever fills a gap. The form sends one with every save, and
- * letting it win would swap out, and so delete, the photo you uploaded.
+ * An automatic photo only ever fills a gap, unless you asked for it, and even then it
+ * leaves an upload alone. The form sends one with every save, and letting it win would
+ * swap out, and so delete, the photo you uploaded.
  */
 function photoChange(input: PlaceInput, saved?: SavedPhoto) {
   if (!input.photoUrl || input.photoUrl === saved?.photoUrl) return null
-  if (input.photoAuto && (saved?.photoUrl || saved?.photoSource === 'none')) return null
+  if (input.photoAuto) {
+    const kept = input.photoAsked ? uploadKey(saved?.photoUrl) : saved?.photoUrl || saved?.photoSource === 'none'
+    if (kept) return null
+  }
   const found = input.photoUrl.startsWith('https://tile.openstreetmap.org/') ? 'staticmap' : 'wikimedia'
   return {
     photoUrl: input.photoUrl,
@@ -37,6 +42,19 @@ function photoChange(input: PlaceInput, saved?: SavedPhoto) {
     photoAttribution: null,
     photoFetchedAt: Math.floor(Date.now() / 1000),
   }
+}
+
+/**
+ * Which of two merged places the photo comes from.
+ *
+ * One you chose, by upload or by link, beats anything found for you. After that the
+ * kept place's photo stays, or its lack of one if you removed it.
+ */
+export function photoAfterMerge<T extends SavedPhoto>(keep: T, drop: T): T {
+  const chosen = (p: T) => Boolean(p.photoUrl) && (p.photoSource === 'upload' || p.photoSource === 'manual')
+  if (chosen(keep)) return keep
+  if (chosen(drop)) return drop
+  return keep.photoUrl || keep.photoSource === 'none' ? keep : drop
 }
 
 /**

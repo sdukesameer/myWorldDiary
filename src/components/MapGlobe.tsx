@@ -829,7 +829,7 @@ export default function MapGlobe({
           the app's own glass styling, and stacked on the right where a thumb
           already is, clear of the tab bar, the timeline and the map credits. Pinch and scroll still do everything
           these do; they exist for the times one hand is holding something. */}
-      <div className="pointer-events-none absolute right-0 bottom-[calc(var(--nav-h)+6.25rem)] z-10 flex md:bottom-24 flex-col gap-1.5 p-3 px-safe">
+      <div className="pointer-events-none absolute right-0 bottom-[calc(var(--nav-h)+7.25rem)] z-10 flex md:bottom-[calc(max(env(safe-area-inset-bottom),0px)+7.25rem)] flex-col gap-1.5 p-3 px-safe">
         <button
           onClick={() => zoomBy(1)}
           aria-label="Zoom in"

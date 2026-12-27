@@ -220,12 +220,13 @@ export const api = {
    * Folds one duplicate place into another.
    *
    * Every visit on `dropId` moves to `keepId` and the empty row goes. Nothing
-   * about the visits themselves changes.
+   * about the visits themselves changes. Refused as `photo_would_be_deleted` when it
+   * would delete a photo you uploaded, until `deletePhoto` says that is fine.
    */
-  mergePlaces: (keepId: string, dropId: string) =>
+  mergePlaces: (keepId: string, dropId: string, deletePhoto = false) =>
     request<{ ok: true; keepId: string; dropId: string; movedVisits: number }>(
       '/api/places/merge',
-      { method: 'POST', body: JSON.stringify({ keepId, dropId }) },
+      { method: 'POST', body: JSON.stringify({ keepId, dropId, deletePhoto }) },
     ),
 
   /** Writes a reviewed spreadsheet. Reports on every row, pass or fail. */

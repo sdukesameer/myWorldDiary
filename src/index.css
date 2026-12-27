@@ -534,11 +534,12 @@
 
 /* Lifted clear of the timeline scrubber and the home indicator. */
 .maplibregl-ctrl-bottom-right {
-  margin-bottom: calc(max(env(safe-area-inset-bottom), 0px) + var(--nav-h) + 5.5rem);
+  /* --nav-h already counts the home indicator. */
+  margin-bottom: calc(var(--nav-h) + 5.5rem);
 }
 @media (min-width: 768px) {
   .maplibregl-ctrl-bottom-right {
-    margin-bottom: calc(max(env(safe-area-inset-bottom), 0px) + 4.5rem);
+    margin-bottom: calc(max(env(safe-area-inset-bottom), 0px) + 5.5rem);
   }
 }
 

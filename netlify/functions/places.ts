@@ -3,7 +3,8 @@ import { eq } from 'drizzle-orm'
 import { requireAuth } from '../lib/auth.ts'
 import { getDb, schema } from '../lib/db.ts'
 import { fail, handler, json, methodNotAllowed, readJson } from '../lib/http.ts'
-import { deleteUnusedUploads } from '../lib/photoStore.ts'
+import { deleteUnusedUploads, uploadKey } from '../lib/photoStore.ts'
+import { photoAfterMerge } from '../lib/places.ts'
 
 /**
  * Folds one place row into another.
@@ -13,8 +14,8 @@ import { deleteUnusedUploads } from '../lib/photoStore.ts'
  * pairs are really the same doorway, and this performs the move.
  *
  * Nothing is deleted except the now-unreferenced place, and its uploaded photo when
- * the kept place already has one. Visits keep their ids,
- * dates, notes, tags and trips — a merge changes *where* a memory is pinned, never
+ * the kept place already has one of yours, which you are asked about first. Visits keep
+ * their ids, dates, notes, tags and trips — a merge changes *where* a memory is pinned, never
  * the memory. That is what makes it safe to offer on a diary of a hundred entries
  * with no undo.
  */
@@ -24,7 +25,7 @@ export default handler(async (req: Request) => {
   const denied = await requireAuth(req)
   if (denied) return denied
 
-  const body = await readJson<{ keepId?: unknown; dropId?: unknown }>(req)
+  const body = await readJson<{ keepId?: unknown; dropId?: unknown; deletePhoto?: unknown }>(req)
   const keepId = typeof body?.keepId === 'string' ? body.keepId : null
   const dropId = typeof body?.dropId === 'string' ? body.dropId : null
 
@@ -36,6 +37,14 @@ export default handler(async (req: Request) => {
   const keep = rows.find((p) => p.id === keepId)
   const drop = rows.find((p) => p.id === dropId)
   if (!keep || !drop) return fail(404, 'not_found', 'One of those places no longer exists')
+
+  // An uploaded picture has no other copy, so losing one needs a yes. Asked before
+  // anything moves.
+  const photo = photoAfterMerge(keep, drop)
+  const lost = uploadKey(drop.photoUrl)
+  if (lost && lost !== uploadKey(photo.photoUrl) && body?.deletePhoto !== true) {
+    return fail(409, 'photo_would_be_deleted', `Merging deletes the photo you uploaded for “${drop.name}”.`)
+  }
 
   // Visits first: if this is the last statement to succeed, the worst outcome is
   // an orphaned place row, which is inert. Deleting the place first could orphan
@@ -55,16 +64,13 @@ export default handler(async (req: Request) => {
     else await db.update(schema.wishlist).set({ placeId: keepId }).where(eq(schema.wishlist.id, dropWish.id))
   }
 
-  // Carry over a photo rather than losing it, if the survivor has none, or if it is
-  // one you uploaded and the survivor's is only a link that can be found again.
-  const dropUpload = drop.photoSource === 'upload' && keep.photoSource !== 'upload'
-  if (drop.photoUrl && (!keep.photoUrl || dropUpload)) {
+  if (photo !== keep) {
     await db
       .update(schema.places)
       .set({
-        photoUrl: drop.photoUrl,
-        photoAttribution: drop.photoAttribution,
-        photoSource: drop.photoSource,
+        photoUrl: photo.photoUrl,
+        photoAttribution: photo.photoAttribution,
+        photoSource: photo.photoSource,
       })
       .where(eq(schema.places.id, keepId))
   }

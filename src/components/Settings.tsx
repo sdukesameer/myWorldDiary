@@ -1378,7 +1378,13 @@ function FindDuplicates({
     if (busy) return
     setBusy(dropId)
     try {
-      const result = await api.mergePlaces(keepId, dropId)
+      const result = await api.mergePlaces(keepId, dropId).catch((err: unknown) => {
+        if (!(err instanceof ApiError) || err.code !== 'photo_would_be_deleted') throw err
+        // No copy of an uploaded photo exists anywhere else, not even in a backup.
+        if (!window.confirm(`${err.message} “${keepName}” keeps its own. This cannot be undone. Merge anyway?`)) return null
+        return api.mergePlaces(keepId, dropId, true)
+      })
+      if (!result) return
       onNotice(
         `Merged into “${keepName}” — ${result.movedVisits} ${
           result.movedVisits === 1 ? 'entry' : 'entries'
