@@ -597,6 +597,8 @@ renamed to `VITE_*`. Move it back behind the API.
 
 ## Project layout
 
+Decisions, rules and open items for the next session, human or AI: [HANDOFF.md](HANDOFF.md).
+
 ```
 src/
   components/   MapGlobe, BottomSheet, PlacePanel, PlaceForm, TimelineScrubber,

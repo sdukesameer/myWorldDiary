@@ -15,3 +15,7 @@ takeout/
 # Written by netlify dev's edge-function bundler
 deno.lock
 .env.local-test
+
+# A local development database
+*.db
+*.db-*
