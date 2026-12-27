@@ -1,22 +1,16 @@
 # Production Content-Security-Policy.
 #
-# This lives here rather than in netlify.toml because netlify.toml's headers are
-# applied by `netlify dev` as well, and a strict `script-src 'self'` makes the
-# app unrunnable locally: @vitejs/plugin-react injects its Fast Refresh preamble
-# as an inline <script>, the CSP blocks it, React never mounts and you get a
-# blank page on :8888 with only a console warning to explain it.
+# This is the only place it is set. netlify.toml must not set one too: Netlify takes
+# a header given in both places from netlify.toml, so this one would be ignored.
 #
-# Netlify copies this file out of the publish directory at deploy time and never
-# serves it, so:
-#   - production gets the strict policy below;
-#   - `netlify dev` gets the deliberately dev-tolerant one in netlify.toml,
-#     which differs in exactly one directive.
+# `netlify dev` applies it too once dist/ exists, so vite.config.ts serves the one inline
+# script Vite adds while developing as a file.
 #
-# If both are ever applied at once that is still safe: a browser given multiple
-# CSP headers enforces the intersection, and the intersection is this file.
+# connect-src is kept tight so the page can only talk to its own origin and the
+# key-less tile host. Photos are <img> loads, which cannot read data back, so img-src
+# stays open to any https host. blob: on worker/child-src is for MapLibre's workers.
 #
-# Keep the two in sync. scripts/check-csp.mjs fails the build if this file goes
-# missing or stops being the stricter of the two.
+# scripts/check-csp.mjs fails the build if this file goes missing or is loosened.
 
 /*
   Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://tiles.openfreemap.org; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'

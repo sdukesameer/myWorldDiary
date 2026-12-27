@@ -647,15 +647,15 @@ and the whole app follows:
 minimum font size is deliberate: anything smaller makes iOS Safari zoom the page
 on focus, which leaves the map at the wrong scale.
 
-### A note on the two CSPs
+### A note on the CSP
 
-`public/_headers` holds the production Content-Security-Policy; `netlify.toml`
-holds a development one that differs in a single directive (`script-src` allows
-`'unsafe-inline'`). `netlify dev` applies netlify.toml's headers, and Vite's React
-Fast Refresh preamble is an inline `<script>` — under the strict policy it is
-blocked, React never mounts, and the local app is a blank page. `npm run build`
-runs `scripts/check-csp.mjs`, which fails if the strict policy is missing from
-`dist/`, so the relaxed one can never reach production unnoticed.
+`public/_headers` holds the only Content-Security-Policy. Don't add one to
+`netlify.toml`: Netlify takes a header set in both places from there, so it would
+replace this one. `npm run build` runs `scripts/check-csp.mjs`, which fails if that
+happens or if the strict policy is missing from `dist/`.
+
+`netlify dev` applies the policy too once you have a local build. It allows no inline
+scripts, so `vite.config.ts` serves the one React Fast Refresh adds as a file.
 
 ### Commands
 

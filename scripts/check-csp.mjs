@@ -1,14 +1,11 @@
 #!/usr/bin/env node
 /**
- * Fails the build if the production Content-Security-Policy is missing or has
- * quietly become the development one.
+ * Fails the build if the production Content-Security-Policy is missing, loosened, or
+ * set a second time in netlify.toml.
  *
- * The two policies are split deliberately — see the comments in public/_headers
- * and netlify.toml — and the whole arrangement rests on `dist/_headers` reaching
- * the deploy. If it ever does not (renamed, excluded from the publish directory,
- * a `public/` reshuffle), the site silently falls back to the netlify.toml
- * policy, which permits inline scripts. That is a security regression with no
- * visible symptom, which is exactly the kind worth spending a build step on.
+ * The policy lives in public/_headers alone, so it depends on `dist/_headers` reaching
+ * the deploy and on nothing overriding it: Netlify takes a header set in both places
+ * from netlify.toml. Neither mistake has a visible symptom, so the build checks both.
  *
  * Run: node scripts/check-csp.mjs
  */
@@ -26,10 +23,13 @@ function fail(message) {
 
 if (!existsSync(headersFile)) {
   fail(
-    'dist/_headers is missing, so production would fall back to the ' +
-      "dev CSP in netlify.toml (which allows 'unsafe-inline' scripts).\n" +
+    'dist/_headers is missing, so production would have no CSP.\n' +
       '  Expected public/_headers to be copied into dist/ by the Vite build.',
   )
+}
+
+if (/^\s*Content-Security-Policy\s*=/im.test(readFileSync(join(root, 'netlify.toml'), 'utf8'))) {
+  fail('netlify.toml sets a Content-Security-Policy, which replaces the one in public/_headers.')
 }
 
 const contents = readFileSync(headersFile, 'utf8')
@@ -43,7 +43,7 @@ const scriptSrc = policy.match(/script-src\s+([^;]+)/)?.[1]?.trim()
 if (scriptSrc !== "'self'") {
   fail(
     `production script-src must be exactly "'self'", found "${scriptSrc ?? '(absent)'}".\n` +
-      '  Anything looser and the production policy is no stricter than the dev one.',
+      '  The app has no inline scripts, so nothing looser is needed.',
   )
 }
 

@@ -1,10 +1,36 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath, URL } from 'node:url'
 
+const INLINE_MODULE = /<script type="module">([\s\S]*?)<\/script>/g
+
+/**
+ * Serves the React plugin's inline Fast Refresh script as a file while developing.
+ *
+ * `netlify dev` applies the production policy from dist/_headers after a local build.
+ * That blocks inline scripts, so without this React never mounts on :8888.
+ */
+function devScriptsAsFiles(): Plugin {
+  const scripts: string[] = []
+  return {
+    name: 'dev-scripts-as-files',
+    apply: 'serve',
+    resolveId: (id) => (id.startsWith('/@inline-') ? id : undefined),
+    load: (id) => (id.startsWith('/@inline-') ? scripts[Number(id.slice(9, -3))] : undefined),
+    transformIndexHtml: {
+      order: 'post',
+      handler: (html) =>
+        html.replace(INLINE_MODULE, (_, code: string) => {
+          if (!scripts.includes(code)) scripts.push(code)
+          return `<script type="module" src="/@inline-${scripts.indexOf(code)}.js"></script>`
+        }),
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), devScriptsAsFiles()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
