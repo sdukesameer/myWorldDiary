@@ -377,7 +377,9 @@ export default function EntriesRoute({ onLocked, access, onSignedIn }: EntriesRo
                         {visit.title && <span className="text-ink-faint"> — {visit.title}</span>}
                       </Link>
                       <select
-                        value={edit?.tripId ?? visit.tripId ?? ''}
+                        // null is a pending "No trip", not "unchanged", so it must not
+                        // fall back to the saved trip.
+                        value={(edit && 'tripId' in edit ? edit.tripId : visit.tripId) ?? ''}
                         onChange={(e) => editOne(visit.id, { tripId: e.target.value || null })}
                         aria-label={`Trip for ${visit.place.name}`}
                         className="field field-sm w-36 shrink-0 text-xs"

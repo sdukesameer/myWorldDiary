@@ -463,7 +463,7 @@ export default function BulkImport({ trips = [], onClose, onImported }: BulkImpo
       setError(
         err instanceof ApiError
           ? `The import failed: ${err.message}`
-          : 'The import failed. Nothing partial was left behind — try again.',
+          : 'The import failed. Some rows may already be in your diary, so check before trying again.',
       )
       setStage('review')
     }

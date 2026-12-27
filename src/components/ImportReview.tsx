@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { api } from '@/lib/api'
+import { api, IMPORT_PART } from '@/lib/api'
 import { clusterPoints, parseFiles } from '@/lib/takeout'
 import type { TakeoutCluster } from '@/lib/takeout'
 import { IconCheck, IconSpinner, IconX } from '@/components/icons'
@@ -98,31 +98,43 @@ export default function ImportReview({ onClose, onImported }: ImportReviewProps)
 
     setStage('importing')
     setError(null)
+    let created = 0
+    let skipped = 0
     try {
-      const res = await fetch('/api/import/takeout', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          entries: chosen.map((c) => ({
-            name: c.name ?? `${c.lat.toFixed(3)}, ${c.lng.toFixed(3)}`,
-            lat: c.lat,
-            lng: c.lng,
-            date: c.date,
-            cityName: c.cityName,
-            countryName: c.countryName,
-            countryCode: c.countryCode,
-            photoCount: c.photoCount,
-          })),
-        }),
-      })
-      if (!res.ok) throw new Error(await res.text())
-      const body = await res.json()
-      setResult({ created: body.created, skipped: body.skipped?.length ?? 0 })
+      // In parts, so a long history cannot run into the server's time limit.
+      for (let i = 0; i < chosen.length; i += IMPORT_PART) {
+        const res = await fetch('/api/import/takeout', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            entries: chosen.slice(i, i + IMPORT_PART).map((c) => ({
+              name: c.name ?? `${c.lat.toFixed(3)}, ${c.lng.toFixed(3)}`,
+              lat: c.lat,
+              lng: c.lng,
+              date: c.date,
+              cityName: c.cityName,
+              countryName: c.countryName,
+              countryCode: c.countryCode,
+              photoCount: c.photoCount,
+            })),
+          }),
+        })
+        if (!res.ok) throw new Error(await res.text())
+        const body = await res.json()
+        created += body.created
+        skipped += body.skipped?.length ?? 0
+      }
+      setResult({ created, skipped })
       setStage('done')
       onImported()
     } catch {
-      setError('The import failed. Nothing partial was left behind — try again.')
+      setError(
+        created
+          ? `The import stopped after ${created} entries, which are in your diary. Undo the import before trying again, or they will be added twice.`
+          : 'The import failed. Some entries may already be in your diary, so check before trying again.',
+      )
+      if (created) onImported()
       setStage('review')
     }
   }

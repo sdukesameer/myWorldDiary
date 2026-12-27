@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { startRafLoop } from '@/lib/viewport'
 import { IconChevronDown, IconPause, IconPlay } from '@/components/icons'
 
@@ -42,7 +42,10 @@ export default function TimelineScrubber({
   const last = years[years.length - 1] ?? first
   const [playing, setPlaying] = useState(false)
   const valueRef = useRef(value)
-  valueRef.current = value
+  // A layout effect, so the next animation frame always steps from this value.
+  useLayoutEffect(() => {
+    valueRef.current = value
+  }, [value])
 
   const min = Math.floor(Date.UTC(first, 0, 1) / 1000)
   const max = endOfYear(last)

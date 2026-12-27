@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import type { AtlasPlace, AtlasTrip, AtlasVisit } from '@shared/types'
+import { MAX_PHOTO_BYTES } from '@shared/types'
+import { ATLAS_KEY } from '@/hooks/useAtlas'
 import type { AtlasIndex, HomeCity } from '@/lib/atlas'
 import { formatVisitRange, homeCity, wishesNear } from '@/lib/atlas'
 import { visitedCities } from '@/lib/cityGroups'
@@ -80,6 +83,9 @@ export default function PlacePanel({
     if (!place) return <Empty onClose={onClose} />
     return (
       <SpotDetail
+        // One instance per place: an upload still running for the last place must
+        // not put its photo, or its error, on this one.
+        key={place.id}
         place={place}
         visits={index.visitsByPlace.get(place.id) ?? []}
         trips={index.tripsById}
@@ -145,7 +151,7 @@ function WishDetail({
   onClose: () => void
 }) {
   return (
-    <div className="relative p-4">
+    <div className="relative p-4 wrap-anywhere">
       <CloseButton onClose={onClose} />
 
       <header className="pr-12">
@@ -213,17 +219,24 @@ function SpotDetail({
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  /** Set once a photo is removed here, so the refetch does not look up another in its place. */
+  const removedRef = useRef(false)
+  const queryClient = useQueryClient()
 
   /**
    * Puts your own photo on a place.
    *
    * Optimistic: the local preview swaps to the chosen file immediately via an
-   * object URL, because on a phone an 8MB upload takes long enough that a panel
+   * object URL, because on a phone a 4MB upload takes long enough that a panel
    * which does not visibly react reads as broken.
    */
   const onPickFile = useCallback(
     async (file: File | null) => {
       if (!file) return
+      if (file.size > MAX_PHOTO_BYTES) {
+        setUploadError(`That image is over ${MAX_PHOTO_BYTES / 1024 / 1024}MB.`)
+        return
+      }
       setUploadError(null)
       setUploading(true)
       const preview = URL.createObjectURL(file)
@@ -233,6 +246,8 @@ function SpotDetail({
       try {
         const result = await api.uploadPhoto(place.id, file)
         setPhoto(result.photoUrl)
+        // Or reopening this place would bring the replaced photo back.
+        void queryClient.invalidateQueries({ queryKey: ATLAS_KEY })
       } catch (err) {
         setPhoto(place.photoUrl)
         setUploadError(err instanceof ApiError ? err.message : 'That upload did not work.')
@@ -241,7 +256,7 @@ function SpotDetail({
         setUploading(false)
       }
     },
-    [place.id, place.photoUrl],
+    [place.id, place.photoUrl, queryClient],
   )
 
   const onRemovePhoto = useCallback(async () => {
@@ -249,22 +264,30 @@ function SpotDetail({
     setUploading(true)
     try {
       await api.removePhoto(place.id)
+      removedRef.current = true
       setPhoto(null)
       setAttribution(null)
+      void queryClient.invalidateQueries({ queryKey: ATLAS_KEY })
     } catch (err) {
       setUploadError(err instanceof ApiError ? err.message : 'Could not remove that photo.')
     } finally {
       setUploading(false)
     }
-  }, [place.id])
+  }, [place.id, queryClient])
+
+  // A refetch that brings a different photo replaces the one on screen.
+  const [saved, setSaved] = useState({ url: place.photoUrl, by: place.photoAttribution })
+  if (saved.url !== place.photoUrl || saved.by !== place.photoAttribution) {
+    setSaved({ url: place.photoUrl, by: place.photoAttribution })
+    setPhoto(place.photoUrl)
+    setAttribution(place.photoAttribution)
+    setPhotoFailed(false)
+  }
 
   // Resolve a photo the first time a place is opened, then it is cached
   // server-side forever. Only the URL is ever stored — never the image itself.
   useEffect(() => {
-    setPhoto(place.photoUrl)
-    setAttribution(place.photoAttribution)
-    setPhotoFailed(false)
-    if (place.photoUrl) return
+    if (place.photoUrl || removedRef.current) return
 
     let cancelled = false
     api
@@ -294,7 +317,7 @@ function SpotDetail({
   )
 
   return (
-    <div className="relative">
+    <div className="relative wrap-anywhere">
       <CloseButton onClose={onClose} />
 
       <div className="relative h-44 w-full overflow-hidden bg-slate-veil md:h-52">
@@ -311,6 +334,20 @@ function SpotDetail({
             {flagEmoji(place.countryCode)}
           </div>
         )}
+
+        {/* Before the photo buttons, so it does not lie on top of them and take
+            their taps. The right padding keeps a long name clear of them. */}
+        <div
+          className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-deep to-transparent p-4 pt-10 ${editable ? 'pr-40' : ''}`}
+        >
+          <h2 title={place.name} className="line-clamp-3 text-xl leading-tight font-semibold">
+            {place.name}
+          </h2>
+          <p className="line-clamp-2 text-sm text-ink-dim">
+            {[place.cityName, place.countryName].filter(Boolean).join(', ')}{' '}
+            {flagEmoji(place.countryCode)}
+          </p>
+        </div>
 
         {/* --- your own photo ---
             Wikimedia can find the Taj Mahal and will never find the picture you
@@ -357,18 +394,11 @@ function SpotDetail({
         {uploadError && (
           <p
             role="alert"
-            className="absolute inset-x-2 bottom-2 rounded-lg bg-rose/90 px-2.5 py-1.5 text-xs text-white"
+            className="absolute top-3 right-16 left-3 rounded-lg bg-rose/90 px-2.5 py-1.5 text-xs text-white"
           >
             {uploadError}
           </p>
         )}
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-deep to-transparent p-4 pt-10">
-          <h2 className="text-xl leading-tight font-semibold">{place.name}</h2>
-          <p className="text-sm text-ink-dim">
-            {[place.cityName, place.countryName].filter(Boolean).join(', ')}{' '}
-            {flagEmoji(place.countryCode)}
-          </p>
-        </div>
       </div>
 
       {attribution && photo && !photoFailed && (

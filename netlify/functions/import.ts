@@ -1,6 +1,7 @@
 import type { Config } from '@netlify/functions'
 import { requireAuth } from '../lib/auth.ts'
-import { getDb, schema } from '../lib/db.ts'
+import { type Db, getDb, schema } from '../lib/db.ts'
+import type { BatchItem } from 'drizzle-orm/batch'
 import { fail, handler, json, methodNotAllowed, readJson } from '../lib/http.ts'
 
 interface BackupFile {
@@ -40,6 +41,13 @@ function safePhoto<T extends { photoUrl?: string | null; photoSource?: string | 
   return { ...row, photoUrl: null, photoSource: null }
 }
 
+async function inBatches(db: Db, queries: BatchItem<'sqlite'>[]) {
+  for (let i = 0; i < queries.length; i += 100) {
+    const [first, ...rest] = queries.slice(i, i + 100)
+    if (first) await db.batch([first, ...rest])
+  }
+}
+
 /**
  * Restores a backup produced by GET /api/export.
  *
@@ -68,47 +76,33 @@ export default handler(async (req: Request) => {
   }
 
   const db = getDb()
-  let trips = 0
-  let places = 0
-  let visits = 0
-  let wishlist = 0
-  let pins = 0
+  const at = (row: { lat: number; lng: number }) => Number.isFinite(row.lat) && Number.isFinite(row.lng)
 
-  for (const trip of body.trips ?? []) {
-    if (!trip?.id || !trip.title) continue
-    await db.insert(schema.trips).values(trip).onConflictDoNothing()
-    trips++
-  }
-
-  for (const place of body.places ?? []) {
-    if (!place?.id || !place.name) continue
-    if (!Number.isFinite(place.lat) || !Number.isFinite(place.lng)) continue
-    await db.insert(schema.places).values(safePhoto(place)).onConflictDoNothing()
-    places++
-  }
-
-  for (const visit of body.visits ?? []) {
-    if (!visit?.id || !visit.placeId || !visit.visitedOn) continue
-    await db.insert(schema.visits).values(visit).onConflictDoNothing()
-    visits++
-  }
-
+  const trips = (body.trips ?? []).filter((t) => t?.id && t.title)
+  const places = (body.places ?? []).filter((p) => p?.id && p.name && at(p)).map(safePhoto)
+  const visits = (body.visits ?? []).filter((v) => v?.id && v.placeId && v.visitedOn)
   // Last, and like the others keyed on its original id — wishlist.place_id is
   // unique, so a place already wished for is skipped rather than duplicated.
-  for (const wish of body.wishlist ?? []) {
-    if (!wish?.id || !wish.placeId) continue
-    await db.insert(schema.wishlist).values(wish).onConflictDoNothing()
-    wishlist++
-  }
+  const wishlist = (body.wishlist ?? []).filter((w) => w?.id && w.placeId)
+  const pins = (body.pins ?? []).filter((p) => p?.id && p.label && at(p))
 
-  for (const pin of body.pins ?? []) {
-    if (!pin?.id || !pin.label) continue
-    if (!Number.isFinite(pin.lat) || !Number.isFinite(pin.lng)) continue
-    await db.insert(schema.pins).values(pin).onConflictDoNothing()
-    pins++
-  }
+  // In batches: one round trip a row would not finish a long diary within the
+  // function's time limit.
+  await inBatches(db, trips.map((row) => db.insert(schema.trips).values(row).onConflictDoNothing()))
+  await inBatches(db, places.map((row) => db.insert(schema.places).values(row).onConflictDoNothing()))
+  await inBatches(db, visits.map((row) => db.insert(schema.visits).values(row).onConflictDoNothing()))
+  await inBatches(db, wishlist.map((row) => db.insert(schema.wishlist).values(row).onConflictDoNothing()))
+  await inBatches(db, pins.map((row) => db.insert(schema.pins).values(row).onConflictDoNothing()))
 
-  return json({ restored: { trips, places, visits, wishlist, pins } })
+  return json({ 
+    restored: {
+      trips: trips.length,
+      places: places.length,
+      visits: visits.length,
+      wishlist: wishlist.length,
+      pins: pins.length,
+    },
+   })
 })
 
 export const config: Config = { path: '/api/import' }

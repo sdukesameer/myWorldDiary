@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from 'react'
+import { useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 import maplibregl from 'maplibre-gl'
 import type { AtlasGeo, GlobeTier } from '@/lib/atlas'
 import {
@@ -245,29 +245,41 @@ export default function MapGlobe({
   const mapRef = useRef<maplibregl.Map | null>(null)
   const readyRef = useRef(false)
   const lastInteractionRef = useRef(0)
+  // The map is built once and outlives many renders, so its handlers read the
+  // latest props through these refs. They are written together in the layout
+  // effect below, which runs before any of the effects that read them.
   const geoRef = useRef(geo)
-  geoRef.current = geo
   // Read inside callbacks that must not be re-created when the theme changes —
   // the init effect deliberately runs once, and re-running it would rebuild the
   // whole map (and lose the user's camera position) on every toggle.
   const themeRef = useRef(theme)
-  themeRef.current = theme
-  // The click handler is installed once, in an effect with no dependencies, so
-  // it must read this through a ref rather than closing over the prop.
+  // The click and long-press handlers are installed once, in an effect with no
+  // dependencies, so they must read these through a ref rather than closing over
+  // the prop. onSelect rewrites the URL from the search params it was created
+  // with: a stale one put `?add=1` back and reopened the add form on a pin tap.
+  const onSelectRef = useRef(onSelect)
+  const onLongPressRef = useRef(onLongPress)
   const onSelectLegRef = useRef(onSelectLeg)
-  onSelectLegRef.current = onSelectLeg
   const onOpenPlaceRef = useRef(onOpenPlace)
-  onOpenPlaceRef.current = onOpenPlace
   const onCrashRef = useRef(onCrash)
-  onCrashRef.current = onCrash
   /** Re-applies projection, sky, retint and our layers after a style swap. */
   const dressStyleRef = useRef<(() => void) | null>(null)
   const timeCutoffRef = useRef(timeCutoff)
-  timeCutoffRef.current = timeCutoff
   const showArcsRef = useRef(showArcs)
-  showArcsRef.current = showArcs
   const tierRef = useRef(tier)
-  tierRef.current = tier
+
+  useLayoutEffect(() => {
+    geoRef.current = geo
+    themeRef.current = theme
+    onSelectRef.current = onSelect
+    onLongPressRef.current = onLongPress
+    onSelectLegRef.current = onSelectLeg
+    onOpenPlaceRef.current = onOpenPlace
+    onCrashRef.current = onCrash
+    timeCutoffRef.current = timeCutoff
+    showArcsRef.current = showArcs
+    tierRef.current = tier
+  })
 
   const applySources = useCallback((map: maplibregl.Map) => {
     const data = geoRef.current
@@ -476,7 +488,7 @@ export default function MapGlobe({
       })
       const hit = hits[0]
       if (!hit) {
-        onSelect(null)
+        onSelectRef.current(null)
         onSelectLegRef.current(null)
         return
       }
@@ -485,7 +497,7 @@ export default function MapGlobe({
       // A journey line. INTERACTIVE_LAYERS puts the arcs last, so this only
       // happens when the tap missed every marker.
       if (hit.layer.id === LAYERS.arcsCasing) {
-        onSelect(null)
+        onSelectRef.current(null)
         onSelectLegRef.current({
           id: String(props.id ?? ''),
           fromId: String(props.fromId ?? ''),
@@ -512,7 +524,7 @@ export default function MapGlobe({
       }
 
       const coords = (hit.geometry as GeoJSON.Point).coordinates as [number, number]
-      onSelect({
+      onSelectRef.current({
         tier: props.tier,
         id: props.id,
         name: props.name,
@@ -534,10 +546,10 @@ export default function MapGlobe({
     }
 
     const onTouchStart = (e: maplibregl.MapTouchEvent) => {
-      if (!onLongPress || e.originalEvent.touches.length !== 1) return clearPress()
+      if (!onLongPressRef.current || e.originalEvent.touches.length !== 1) return clearPress()
       pressStart = { x: e.point.x, y: e.point.y }
       pressTimer = window.setTimeout(() => {
-        onLongPress({ lng: e.lngLat.lng, lat: e.lngLat.lat })
+        onLongPressRef.current?.({ lng: e.lngLat.lng, lat: e.lngLat.lat })
         // A short buzz confirms the pin landed without needing to look.
         navigator.vibrate?.(12)
         clearPress()
@@ -554,7 +566,7 @@ export default function MapGlobe({
     map.on('touchmove', onTouchMove)
     map.on('touchend', clearPress)
     map.on('touchcancel', clearPress)
-    map.on('contextmenu', (e) => onLongPress?.({ lng: e.lngLat.lng, lat: e.lngLat.lat }))
+    map.on('contextmenu', (e) => onLongPressRef.current?.({ lng: e.lngLat.lng, lat: e.lngLat.lat }))
 
     // --- WebGL context loss -------------------------------------------------
     /**

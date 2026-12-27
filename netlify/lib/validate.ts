@@ -52,7 +52,10 @@ export function parsePlaceInput(rawPlace: unknown): VisitInput['place'] {
   if (!PLACE_KINDS.includes(kind)) throw new ValidationError('place.kind is invalid')
 
   const photoUrl = optionalStr(p.photoUrl, 'place.photoUrl', 2000)
-  if (photoUrl && !/^(https:\/\/|\/photos\/)/.test(photoUrl)) {
+  if (photoUrl && !/^(https:\/\/|\/photos\/|\/api\/photo\/file\?key=)/.test(photoUrl)) {
+    // The last form is a photo you uploaded: the entry form sends a place's
+    // current photo back with every save, so refusing it made every entry at that
+    // place impossible to edit or add to.
     // Blocks javascript: and data: URLs from ever reaching an <img src>, and
     // keeps http:// out so a photo can never downgrade the page to mixed content.
     throw new ValidationError('Photo URL must start with https:// or /photos/')

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import type { AtlasPlace, AtlasVisit } from '@shared/types'
@@ -136,6 +136,7 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
     )
 
     if (wantsSearch) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- a one-shot link arriving in the URL is an outside event; it must open its dialog and clear the params together
       setSearchSeed('')
       setSearching(true)
       return
@@ -166,6 +167,7 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
     if (placeId && selected?.id !== placeId) {
       const place = index.placesById.get(placeId)
       if (place) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- follows the URL (links, Back, reload) into the same state a tap on the map sets
         setSelected({ tier: 'spot', id: place.id, name: place.name, lng: place.lng, lat: place.lat })
         return
       }
@@ -211,13 +213,12 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
     (visit: AtlasVisit) => {
       // Committing any delete already waiting keeps this to one pending entry,
       // which is what lets the toast say exactly what it is about.
-      setPendingDelete((previous) => {
-        if (previous) void api.deleteVisit(previous.id).catch(() => {})
-        return visit
-      })
+      // The refresh afterwards matters: only the newest one is hidden by hand.
+      if (pendingDelete) void api.deleteVisit(pendingDelete.id).then(refresh, refresh)
+      setPendingDelete(visit)
       select(null)
     },
-    [select],
+    [pendingDelete, refresh, select],
   )
 
   /** The undo window closed: actually delete it. */
@@ -249,6 +250,19 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
     window.addEventListener('pagehide', flush)
     return () => window.removeEventListener('pagehide', flush)
   }, [pendingDelete])
+
+  // Nor must going to another tab in the app: that unmounts this page, and the
+  // toast's timer with it, without a pagehide.
+  const pendingRef = useRef(pendingDelete)
+  useLayoutEffect(() => {
+    pendingRef.current = pendingDelete
+  }, [pendingDelete])
+  useEffect(
+    () => () => {
+      if (pendingRef.current) void api.deleteVisit(pendingRef.current.id).then(refresh, refresh)
+    },
+    [refresh],
+  )
 
   const closeSheet = useCallback(() => select(null), [select])
 
@@ -361,14 +375,10 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
 
   // A tag that stops existing (its last entry deleted or retagged) must not leave
   // the globe filtered to nothing with no way back.
-  useEffect(() => {
-    if (tag && !knownTags.includes(tag)) setTag(null)
-  }, [tag, knownTags])
+  if (tag && !knownTags.includes(tag)) setTag(null)
 
   // Same for a year whose last entry has just been deleted or redated.
-  useEffect(() => {
-    if (year && index && !index.years.includes(year)) setYear(null)
-  }, [year, index])
+  if (year && index && !index.years.includes(year)) setYear(null)
 
   /**
    * The filtered view of the diary.
@@ -404,9 +414,7 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
   const cityName = cityOptions.find((c) => c.key === cityKey)?.name ?? null
 
   // A city whose last entry has gone, like a tag or a year.
-  useEffect(() => {
-    if (index && cityKey && !cityName) setShow({ kind: 'all' })
-  }, [index, cityKey, cityName])
+  if (index && cityKey && !cityName) setShow({ kind: 'all' })
 
   const cityPlaceIds = useMemo(
     () => (cityKey ? new Set([...(cityOf ?? [])].filter(([, c]) => c.key === cityKey).map(([id]) => id)) : null),

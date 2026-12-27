@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { getDb, schema } from './db.ts'
 
 export interface RateLimitOptions {
@@ -38,48 +38,35 @@ export async function rateLimit(opts: RateLimitOptions): Promise<RateLimitVerdic
   const db = getDb()
   const id = `${opts.bucket}:${opts.key}`
   const now = Math.floor(Date.now() / 1000)
+  const t = schema.rateLimits
+
+  // One statement, so requests sent at the same moment are each counted. In an
+  // upsert every column on the right is the row as it was before this request.
+  const blocked = sql`coalesce(${t.blockedUntil}, 0) > ${now}`
+  const count = sql`(case when ${t.resetAt} <= ${now} then 1 else ${t.count} + 1 end)`
+  const resetAt = sql`(case when ${t.resetAt} <= ${now} then ${now + opts.windowSeconds} else ${t.resetAt} end)`
+  // Escalate: each breach within the same window doubles the lockout.
+  const block = opts.backoffSeconds
+    ? sql`min(${opts.backoffSeconds} * (1 << min(${count} - ${opts.limit} - 1, 20)), ${MAX_BLOCK_SECONDS})`
+    : sql`max(${resetAt} - ${now}, 1)`
 
   const [row] = await db
-    .select()
-    .from(schema.rateLimits)
-    .where(eq(schema.rateLimits.id, id))
-    .limit(1)
+    .insert(t)
+    .values({ id, count: 1, resetAt: now + opts.windowSeconds, blockedUntil: null })
+    .onConflictDoUpdate({
+      target: t.id,
+      set: {
+        count: sql`case when ${blocked} then ${t.count} else ${count} end`,
+        resetAt: sql`case when ${blocked} then ${t.resetAt} else ${resetAt} end`,
+        blockedUntil: sql`case when ${blocked} then ${t.blockedUntil} when ${count} > ${opts.limit} then ${now} + ${block} else null end`,
+      },
+    })
+    .returning()
 
   if (row?.blockedUntil && row.blockedUntil > now) {
     return { allowed: false, retryAfter: row.blockedUntil - now, remaining: 0 }
   }
-
-  const windowExpired = !row || row.resetAt <= now
-  const count = windowExpired ? 1 : row.count + 1
-  const resetAt = windowExpired ? now + opts.windowSeconds : row.resetAt
-
-  if (count > opts.limit) {
-    // Escalate: each breach within the same window doubles the lockout.
-    const breaches = count - opts.limit
-    const block = opts.backoffSeconds
-      ? Math.min(opts.backoffSeconds * 2 ** (breaches - 1), MAX_BLOCK_SECONDS)
-      : Math.max(resetAt - now, 1)
-
-    await db
-      .insert(schema.rateLimits)
-      .values({ id, count, resetAt, blockedUntil: now + block })
-      .onConflictDoUpdate({
-        target: schema.rateLimits.id,
-        set: { count, resetAt, blockedUntil: now + block },
-      })
-
-    return { allowed: false, retryAfter: block, remaining: 0 }
-  }
-
-  await db
-    .insert(schema.rateLimits)
-    .values({ id, count, resetAt, blockedUntil: null })
-    .onConflictDoUpdate({
-      target: schema.rateLimits.id,
-      set: { count, resetAt, blockedUntil: null },
-    })
-
-  return { allowed: true, retryAfter: 0, remaining: opts.limit - count }
+  return { allowed: true, retryAfter: 0, remaining: Math.max(opts.limit - (row?.count ?? 1), 0) }
 }
 
 /** Clears a key's counters — called after a successful login. */

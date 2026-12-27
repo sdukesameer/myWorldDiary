@@ -55,7 +55,7 @@ export default function PlaceSearch({
 }: PlaceSearchProps) {
   const [query, setQuery] = useState(initialQuery)
   const [remote, setRemote] = useState<GeocodeResult[]>([])
-  const [searching, setSearching] = useState(false)
+  const [searching, setSearching] = useState(initialQuery.trim().length >= 2)
   const [cursor, setCursor] = useState(0)
   const listRef = useRef<HTMLUListElement>(null)
 
@@ -70,17 +70,20 @@ export default function PlaceSearch({
     [index],
   )
 
+  /** The spinner starts with the keystroke; the effect below only does the fetching. */
+  function changeQuery(next: string) {
+    setQuery(next)
+    const searchable = next.trim().length >= 2
+    setSearching(searchable)
+    if (!searchable) setRemote([])
+  }
+
   // Debounced geocoder search, aborted on every keystroke.
   useEffect(() => {
     const q = query.trim()
-    if (q.length < 2) {
-      setRemote([])
-      setSearching(false)
-      return
-    }
+    if (q.length < 2) return
 
     const controller = new AbortController()
-    setSearching(true)
     const timer = window.setTimeout(() => {
       api
         .geocode(q, controller.signal, preferredCountries)
@@ -121,9 +124,8 @@ export default function PlaceSearch({
   )
 
   // A shrinking list must not leave the cursor pointing past the end.
-  useEffect(() => {
-    setCursor((c) => Math.min(c, Math.max(rows.length - 1, 0)))
-  }, [rows.length])
+  const lastRow = Math.max(rows.length - 1, 0)
+  if (cursor > lastRow) setCursor(lastRow)
 
   function choose(row: Row) {
     if (row.kind === 'diary') onPickExisting(row.place)
@@ -134,7 +136,7 @@ export default function PlaceSearch({
     if (e.key === 'Escape') return onClose()
     if (e.key === 'ArrowDown') {
       e.preventDefault()
-      setCursor((c) => Math.min(c + 1, rows.length - 1))
+      setCursor((c) => Math.min(c + 1, lastRow))
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault()
@@ -167,7 +169,7 @@ export default function PlaceSearch({
           </span>
           <input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => changeQuery(e.target.value)}
             onKeyDown={onKeyDown}
             autoFocus
             enterKeyHint="search"
@@ -205,8 +207,6 @@ export default function PlaceSearch({
           )}
 
           <ul ref={listRef}>
-            {diary.length > 0 && <GroupHeading>In your diary</GroupHeading>}
-
             {rows.map((row, i) => {
               const highlighted = i === cursor
               if (row.kind === 'diary') {
@@ -217,6 +217,9 @@ export default function PlaceSearch({
                 const wished = index.wishByPlace.has(row.place.id)
                 return (
                   <li key={`d-${row.place.id}`}>
+                    {/* Inside the row, like the one below: the list's children have
+                        to match `rows` one to one for the scroll-into-view above. */}
+                    {i === 0 && <GroupHeading>In your diary</GroupHeading>}
                     <button
                       onClick={() => choose(row)}
                       onMouseEnter={() => setCursor(i)}

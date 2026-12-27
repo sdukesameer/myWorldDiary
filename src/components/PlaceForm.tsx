@@ -100,17 +100,26 @@ export default function PlaceForm({
   const [title, setTitle] = useState(initial.visit?.title ?? '')
   const [notes, setNotes] = useState(initial.visit?.notes ?? '')
   const [rating, setRating] = useState(initial.visit?.rating ?? 0)
-  const [tagText, setTagText] = useState((initial.visit?.tags ?? []).join(', '))
+  const [tagText, setTagText] = useState(
+    // A place picked in the search bar arrives already chosen, so its tags are
+    // proposed here; one picked in this form goes through `choose` below.
+    () => (initial.visit?.tags ?? (initial.geocoded ? proposedTags(initial.geocoded) : [])).join(', '),
+  )
   const [tripId, setTripId] = useState(initial.visit?.tripId ?? '')
   const [photoUrl, setPhotoUrl] = useState(initial.place?.photoUrl ?? '')
 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [findingPhoto, setFindingPhoto] = useState(false)
+  /** The place an automatic photo lookup is out for, and whether you asked for one. */
+  const [lookingFor, setLookingFor] = useState(chosen && !photoUrl.trim() ? chosen.label : null)
+  const [refinding, setRefinding] = useState(false)
+  const findingPhoto = refinding || (lookingFor !== null && lookingFor === chosen?.label)
 
   /** Candidates for a long-pressed coordinate. */
   const [nearby, setNearby] = useState<GeocodeResult[]>([])
-  const [nearbyState, setNearbyState] = useState<'idle' | 'loading' | 'ready' | 'empty'>('idle')
+  const [nearbyState, setNearbyState] = useState<'idle' | 'loading' | 'ready' | 'empty'>(
+    initial.coordinate && !chosen ? 'loading' : 'idle',
+  )
 
   /**
    * Whether this is a memory or an intention.
@@ -127,9 +136,10 @@ export default function PlaceForm({
   const [creatingTrip, setCreatingTrip] = useState(false)
   const [localTrips, setLocalTrips] = useState<AtlasTrip[]>([])
 
-  // Guards the auto-photo lookup against re-running for the same place.
-  const autoPhotoFor = useRef<string | null>(null)
-  const autoTagFor = useRef<string | null>(null)
+  // The photo that came with the place rather than from you, so choosing a
+  // different place drops it instead of saving it against the wrong one.
+  const placePhoto = useRef(initial.place?.photoUrl ?? '')
+  const autoTagFor = useRef<string | null>(chosen?.label ?? null)
 
   const todayIso = today()
   const thisYear = Number(todayIso.slice(0, 4))
@@ -168,7 +178,6 @@ export default function PlaceForm({
     const { lat, lng } = initial.coordinate
     const controller = new AbortController()
 
-    setNearbyState('loading')
     api
       .nearby(lat, lng, 8, controller.signal)
       .then(({ results: found }) => {
@@ -196,18 +205,16 @@ export default function PlaceForm({
    * "garden". Only ever *added* to an empty box — a tag you typed is never
    * replaced by a guess, and the chips are still there to edit.
    */
-  useEffect(() => {
-    if (!chosen || editing || autoTagFor.current === chosen.label) return
-    autoTagFor.current = chosen.label
+  function choose(next: Chosen) {
+    setChosen(next)
+    if (!photoUrl.trim()) setLookingFor(next.label)
+    if (editing || autoTagFor.current === next.label) return
+    autoTagFor.current = next.label
 
-    const proposed = tagsFromOsm({
-      osmKey: chosen.osmKey ?? null,
-      osmValue: chosen.osmValue ?? null,
-    })
+    const proposed = proposedTags(next)
     if (!proposed.length) return
     setTagText((prev) => (prev.trim() ? prev : proposed.join(', ')))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chosen, editing])
+  }
 
   /**
    * Fetches a photo the moment a place is chosen, unless you supplied a link.
@@ -218,11 +225,9 @@ export default function PlaceForm({
    * one request.
    */
   useEffect(() => {
-    if (!chosen || photoUrl.trim() || autoPhotoFor.current === chosen.label) return
-    autoPhotoFor.current = chosen.label
+    if (!chosen || photoUrl.trim()) return
 
     let cancelled = false
-    setFindingPhoto(true)
     api
       .findPhoto(
         chosen.existingId
@@ -231,35 +236,42 @@ export default function PlaceForm({
       )
       .then((result) => {
         // Never clobber a link typed while the lookup was in flight.
-        if (!cancelled && result.photoUrl) setPhotoUrl((prev) => prev || result.photoUrl!)
+        if (cancelled || !result.photoUrl) return
+        placePhoto.current = result.photoUrl
+        setPhotoUrl((prev) => prev || result.photoUrl!)
       })
       .catch(() => {
         /* a missing photo is not an error worth showing */
       })
       .finally(() => {
-        if (!cancelled) setFindingPhoto(false)
+        if (!cancelled) setLookingFor(null)
       })
 
     return () => {
       cancelled = true
     }
     // photoUrl is deliberately not a dependency: this must run when the *place*
-    // changes, not every time the URL field is typed into.
+    // changes, not every time the URL field is typed into. The label stands for
+    // the place, because `chosen` itself changes as you type a name, which
+    // abandoned the lookup and left "Find one" spinning for good.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chosen])
+  }, [chosen?.label])
+
+  /** The spinner starts with the keystroke; the effect below only does the fetching. */
+  function changeQuery(next: string) {
+    setQuery(next)
+    const searchable = next.trim().length >= 2
+    setSearching(searchable)
+    if (!searchable) setResults([])
+  }
 
   // Debounced place search.
   const timerRef = useRef<number | undefined>(undefined)
   useEffect(() => {
     const q = query.trim()
-    if (q.length < 2) {
-      setResults([])
-      setSearching(false)
-      return
-    }
+    if (q.length < 2) return
 
     const controller = new AbortController()
-    setSearching(true)
     window.clearTimeout(timerRef.current)
     timerRef.current = window.setTimeout(() => {
       api
@@ -329,18 +341,21 @@ export default function PlaceForm({
 
   async function findPhoto() {
     if (!chosen || findingPhoto) return
-    setFindingPhoto(true)
+    setRefinding(true)
     try {
       const result = await api.findPhoto(
         chosen.existingId
           ? { placeId: chosen.existingId, refresh: true }
           : { name: chosen.name, lat: chosen.lat, lng: chosen.lng },
       )
-      if (result.photoUrl) setPhotoUrl(result.photoUrl)
+      if (result.photoUrl) {
+        placePhoto.current = result.photoUrl
+        setPhotoUrl(result.photoUrl)
+      }
     } catch {
       setError('Could not find a photo for that place.')
     } finally {
-      setFindingPhoto(false)
+      setRefinding(false)
     }
   }
 
@@ -509,7 +524,10 @@ export default function PlaceForm({
                   type="button"
                   onClick={() => {
                     setChosen(null)
-                    setQuery('')
+                    if (photoUrl === placePhoto.current) setPhotoUrl('')
+                    changeQuery('')
+                    // A dropped pin goes back to its shortlist, which is asked for again.
+                    if (initial.coordinate) setNearbyState('loading')
                   }}
                   className="text-sm text-ink-dim"
                 >
@@ -523,9 +541,9 @@ export default function PlaceForm({
                 coordinate={initial.coordinate}
                 state={nearbyState}
                 results={nearby}
-                onPick={(hit) => setChosen({ ...hit })}
+                onPick={(hit) => choose({ ...hit })}
                 onUseExactSpot={() =>
-                  setChosen({
+                  choose({
                     name: '',
                     label: `${initial.coordinate!.lat.toFixed(4)}, ${initial.coordinate!.lng.toFixed(4)}`,
                     lat: initial.coordinate!.lat,
@@ -545,15 +563,14 @@ export default function PlaceForm({
                   </span>
                   <input
                     value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                    onChange={(e) => changeQuery(e.target.value)}
                     onKeyDown={(e) => {
                       // Enter picks the top hit, so a whole entry can be added
                       // without ever leaving the keyboard.
                       if (e.key !== 'Enter' || !results[0]) return
                       e.preventDefault()
-                      setChosen({ ...results[0] })
-                      setResults([])
-                      setQuery('')
+                      choose({ ...results[0] })
+                      changeQuery('')
                     }}
                     placeholder="Search a place, or long-press the map"
                     autoFocus
@@ -578,9 +595,8 @@ export default function PlaceForm({
                         <button
                           type="button"
                           onClick={() => {
-                            setChosen({ ...r })
-                            setResults([])
-                            setQuery('')
+                            choose({ ...r })
+                            changeQuery('')
                           }}
                           className="w-full px-3.5 py-2.5 text-left active:bg-raise"
                         >
@@ -773,7 +789,7 @@ export default function PlaceForm({
                     key={tag}
                     type="button"
                     onClick={() => addTag(tag)}
-                    className="rounded-full bg-accent/10 px-2.5 py-1 text-xs text-accent active:bg-accent/25"
+                    className="rounded-full bg-accent/10 px-2.5 py-1 text-xs wrap-anywhere text-accent active:bg-accent/25"
                   >
                     + {tag}
                   </button>
@@ -955,8 +971,14 @@ function NearbyPicker({
   )
 }
 
+function proposedTags(place: Chosen): string[] {
+  return tagsFromOsm({ osmKey: place.osmKey ?? null, osmValue: place.osmValue ?? null })
+}
+
+/** Today where you are. The UTC date is still yesterday early on an Indian morning. */
 function today(): string {
-  return new Date().toISOString().slice(0, 10)
+  const now = new Date()
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
 }
 
 /**

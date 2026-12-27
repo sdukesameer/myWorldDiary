@@ -51,11 +51,14 @@ export default function NotificationSettings() {
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const [localOn, setLocalOn] = useState(onThisDayEnabled())
 
-  const refresh = useCallback(async () => {
-    const s = await pushStatus()
-    setStatus(s)
-    if (s === 'on') setPrefs(await devicePrefs())
-  }, [])
+  const refresh = useCallback(
+    () =>
+      pushStatus().then(async (s) => {
+        setStatus(s)
+        if (s === 'on') setPrefs(await devicePrefs())
+      }),
+    [],
+  )
 
   useEffect(() => {
     void refresh()

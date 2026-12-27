@@ -44,9 +44,13 @@ export default function BottomSheet({
     null,
   )
 
-  useEffect(() => {
-    if (open) setDetent(initialDetent)
-  }, [open, initialDetent])
+  // Every opening starts at the initial detent, not wherever the last one ended.
+  const openAt = open ? initialDetent : null
+  const [openedAt, setOpenedAt] = useState(openAt)
+  if (openedAt !== openAt) {
+    setOpenedAt(openAt)
+    if (openAt) setDetent(openAt)
+  }
 
   const sheetHeight = useCallback(() => sheetRef.current?.offsetHeight ?? 0, [])
 

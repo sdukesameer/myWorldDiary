@@ -237,7 +237,7 @@ export default function YearReviewRoute({
             </h2>
             <div className="flex flex-wrap gap-2">
               {review.trips.map((t) => (
-                <span key={t} className="rounded-full bg-slate-veil/60 px-3 py-1.5 text-sm">
+                <span key={t} className="rounded-full bg-slate-veil/60 px-3 py-1.5 text-sm wrap-anywhere">
                   {t}
                 </span>
               ))}
@@ -254,7 +254,7 @@ export default function YearReviewRoute({
               {review.topTags.map(({ tag, count }) => (
                 <span
                   key={tag}
-                  className="rounded-full bg-accent/10 px-2.5 py-1 text-sm text-accent"
+                  className="rounded-full bg-accent/10 px-2.5 py-1 text-sm wrap-anywhere text-accent"
                 >
                   {tag} <span className="opacity-60">{count}</span>
                 </span>
@@ -461,7 +461,7 @@ function Tile({ value, label }: { value: string; label: string }) {
 
 function Card({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-2xl bg-slate-veil/60 p-4">
+    <div className="rounded-2xl bg-slate-veil/60 p-4 wrap-anywhere">
       <p className="mb-1 text-[11px] text-ink-faint">{label}</p>
       {children}
     </div>

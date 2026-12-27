@@ -227,6 +227,10 @@
     height: 100dvh;
     margin: 0;
     overflow: hidden;
+    /* Kills pull-to-refresh, which otherwise fires mid-pan and reloads the app.
+       On html as well as body: with overflow set on both, html is the one the
+       browser takes the page's scrolling behaviour from. */
+    overscroll-behavior: none;
   }
 
   body {
@@ -234,8 +238,6 @@
     color: var(--color-ink);
     font-family: var(--font-sans);
     font-feature-settings: 'cv11', 'ss01';
-    /* Kills pull-to-refresh, which otherwise fires mid-pan and reloads the app. */
-    overscroll-behavior: none;
     /* Removes the grey flash iOS paints over every tapped element. */
     -webkit-tap-highlight-color: transparent;
     -webkit-font-smoothing: antialiased;
@@ -252,6 +254,17 @@
   button {
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation; /* removes the 300ms double-tap-zoom delay */
+    /* A long press on a control must not select its label. */
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  /* The tab bar and rail are controls too, though they are links: no text
+     selection and no link preview when a thumb rests on one. */
+  nav a {
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
   }
 
   ::-webkit-scrollbar {
@@ -371,9 +384,12 @@
     color: var(--color-ink-dim);
     transition: background-color 150ms ease, color 150ms ease, transform 120ms ease;
   }
-  .icon-btn:hover {
-    background: var(--color-raise);
-    color: var(--color-ink);
+  /* Gated, or a tapped button stays lit on a phone until you tap elsewhere. */
+  @media (hover: hover) {
+    .icon-btn:hover {
+      background: var(--color-raise);
+      color: var(--color-ink);
+    }
   }
   .icon-btn:active {
     transform: scale(0.94);

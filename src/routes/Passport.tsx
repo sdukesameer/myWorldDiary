@@ -594,7 +594,7 @@ export default function PassportRoute({
                 <button
                   key={tag}
                   onClick={() => setCoverage({ kind: 'tag', tag })}
-                  className="rounded-full bg-accent/10 px-2.5 py-1 text-sm text-accent active:scale-95"
+                  className="rounded-full bg-accent/10 px-2.5 py-1 text-sm wrap-anywhere text-accent active:scale-95"
                 >
                   {tag} <span className="opacity-60">{count}</span>
                 </button>

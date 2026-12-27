@@ -1,6 +1,7 @@
 import type { Config } from '@netlify/functions'
 import { getStore } from '@netlify/blobs'
 import { eq } from 'drizzle-orm'
+import { MAX_PHOTO_BYTES } from '../../shared/types.ts'
 import { requireAuth } from '../lib/auth.ts'
 import { getDb, schema } from '../lib/db.ts'
 import { clientIp, fail, handler, json, methodNotAllowed } from '../lib/http.ts'
@@ -31,13 +32,6 @@ const ALLOWED: Record<string, string> = {
   'image/avif': 'avif',
   'image/gif': 'gif',
 }
-
-/**
- * 8 MB. Comfortably holds a phone photo at full resolution, and small enough that
- * a runaway upload cannot exhaust the function's memory — the whole body is read
- * into an ArrayBuffer, so this cap is a real ceiling, not a courtesy.
- */
-const MAX_BYTES = 8 * 1024 * 1024
 
 const STORE = 'place-photos'
 
@@ -103,8 +97,8 @@ export default handler(async (req: Request) => {
 
   // Trust the declared length only as an early exit; the real check is the body.
   const declared = Number(req.headers.get('content-length') ?? 0)
-  if (declared > MAX_BYTES) {
-    return fail(413, 'too_large', `That image is over ${MAX_BYTES / 1024 / 1024}MB.`)
+  if (declared > MAX_PHOTO_BYTES) {
+    return fail(413, 'too_large', `That image is over ${MAX_PHOTO_BYTES / 1024 / 1024}MB.`)
   }
 
   // Kept as an ArrayBuffer for the store, with a view over it for the signature
@@ -112,8 +106,8 @@ export default handler(async (req: Request) => {
   const buffer = await req.arrayBuffer()
   const bytes = new Uint8Array(buffer)
   if (!bytes.byteLength) return fail(422, 'empty', 'That file was empty.')
-  if (bytes.byteLength > MAX_BYTES) {
-    return fail(413, 'too_large', `That image is over ${MAX_BYTES / 1024 / 1024}MB.`)
+  if (bytes.byteLength > MAX_PHOTO_BYTES) {
+    return fail(413, 'too_large', `That image is over ${MAX_PHOTO_BYTES / 1024 / 1024}MB.`)
   }
   if (!looksLikeImage(bytes, contentType)) {
     return fail(

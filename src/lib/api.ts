@@ -70,6 +70,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await res.json()) as T
 }
 
+/** Rows sent per request when importing. */
+export const IMPORT_PART = 100
+
 export const api = {
   session: () =>
     request<{ authenticated: boolean; publicRead: boolean }>('/api/session'),
@@ -226,11 +229,26 @@ export const api = {
     ),
 
   /** Writes a reviewed spreadsheet. Reports on every row, pass or fail. */
-  importBulk: (entries: BulkImportEntry[]) =>
-    request<BulkImportResponse>('/api/import/bulk', {
-      method: 'POST',
-      body: JSON.stringify({ entries }),
-    }),
+  importBulk: async (entries: BulkImportEntry[]): Promise<BulkImportResponse> => {
+    // In parts, so a long spreadsheet cannot run into the server's time limit.
+    const results: BulkImportResponse['results'] = []
+    for (let i = 0; i < entries.length; i += IMPORT_PART) {
+      try {
+        const part = await request<BulkImportResponse>('/api/import/bulk', {
+          method: 'POST',
+          body: JSON.stringify({ entries: entries.slice(i, i + IMPORT_PART) }),
+        })
+        results.push(...part.results)
+      } catch (err) {
+        if (i === 0) throw err
+        // Earlier parts are saved, so say which rows are not instead of failing them all.
+        results.push(...entries.slice(i).map((e) => ({ rowId: e.rowId, ok: false, error: 'The import stopped before this row was confirmed.' })))
+        break
+      }
+    }
+    const created = results.filter((r) => r.ok).length
+    return { created, failed: results.length - created, results }
+  },
 
   /** Removes every entry any CSV import ever created. */
   undoBulkImport: () =>

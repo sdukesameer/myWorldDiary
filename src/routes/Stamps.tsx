@@ -49,11 +49,9 @@ export default function StampsRoute({ onLocked }: StampsProps) {
   }, [index, picked])
 
   // A year whose last trip has just been deleted or redated.
-  useEffect(() => {
-    if (all && picked !== null && !all.years.includes(picked)) setPicked(null)
-  }, [all, picked])
+  if (all && picked !== null && !all.years.includes(picked)) setPicked(null)
 
-  const specs = all?.[kind] ?? []
+  const specs = useMemo(() => all?.[kind] ?? [], [all, kind])
 
   const images = useMemo(() => new Map(specs.map((s) => [s.subject.key, svgDataUrl(stampSvg(s))])), [specs])
 

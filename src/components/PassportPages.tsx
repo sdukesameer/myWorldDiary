@@ -101,9 +101,12 @@ export default function PassportPages({ index }: PassportPagesProps) {
   }, [grouping, bucket, newestFirst])
 
   // Changing the filter must not leave the cursor past the end of the new set.
-  useEffect(() => {
+  const filter = `${grouping}|${bucket}`
+  const [pagedFilter, setPagedFilter] = useState(filter)
+  if (pagedFilter !== filter) {
+    setPagedFilter(filter)
     setAt(0)
-  }, [grouping, bucket])
+  }
 
   // Arrow keys page through, which is what you reach for on a laptop.
   useEffect(() => {
@@ -131,28 +134,23 @@ export default function PassportPages({ index }: PassportPagesProps) {
       .map((v) => v.place)
       .filter((p) => !p.photoUrl && !photos.has(p.id) && !inFlight.current.has(p.id))
 
-    if (!wanted.length) return
-    let cancelled = false
-
     for (const place of wanted) {
       inFlight.current.add(place.id)
       api
         .findPhoto({ placeId: place.id })
         .then((result) => {
-          if (cancelled) return
           // null is cached too: a place with no findable photo must not be asked
           // about again every time you page past it.
           setPhotos((prev) => new Map(prev).set(place.id, result.photoUrl))
         })
         .catch(() => {
-          if (!cancelled) setPhotos((prev) => new Map(prev).set(place.id, null))
+          setPhotos((prev) => new Map(prev).set(place.id, null))
         })
         .finally(() => inFlight.current.delete(place.id))
     }
-
-    return () => {
-      cancelled = true
-    }
+    // No cancelling on cleanup: this re-runs when the first of the two photos
+    // lands, and dropping the other left its page on the spinner. Results are
+    // keyed by place, so a late one is never wrong.
   }, [pages, at, photos])
 
   function choose(next: Grouping) {
@@ -278,7 +276,11 @@ function PassportPage({
   const year = visit.visitedOn.slice(0, 4)
 
   // Reset the broken-image state when paging to a different photo.
-  useEffect(() => setFailed(false), [photoUrl])
+  const [triedUrl, setTriedUrl] = useState(photoUrl)
+  if (triedUrl !== photoUrl) {
+    setTriedUrl(photoUrl)
+    setFailed(false)
+  }
 
   return (
     <div className="relative overflow-hidden rounded-2xl bg-slate-veil">

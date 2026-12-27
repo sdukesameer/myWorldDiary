@@ -10,6 +10,7 @@ import type { Access } from '@/lib/access'
 import { canEdit } from '@/lib/access'
 import { flagEmoji, formatKm } from '@/lib/geo'
 import { tripStats } from '@/lib/trips'
+import { prefersReducedMotion } from '@/lib/viewport'
 import { pushStatus } from '@/lib/push'
 import { InstallNudge } from '@/components/InstallApp'
 import {
@@ -296,22 +297,21 @@ function Hero({
 
 /** A number that counts up once, so the hero feels alive without looping. */
 function HeroStat({ value, label, format }: { value: number; label: string; format?: (n: number) => string }) {
-  const [shown, setShown] = useState(0)
+  const [counted, setCounted] = useState(0)
+  const still = value === 0 || prefersReducedMotion()
+  const shown = still ? value : counted
   useEffect(() => {
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || value === 0) {
-      setShown(value)
-      return
-    }
+    if (still) return
     let raf = 0
     const start = performance.now()
     const tick = (t: number) => {
       const p = Math.min(1, (t - start) / 900)
-      setShown(Math.round(value * (1 - Math.pow(1 - p, 3))))
+      setCounted(Math.round(value * (1 - Math.pow(1 - p, 3))))
       if (p < 1) raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [value])
+  }, [value, still])
   return (
     <div className="glass rounded-2xl px-3.5 py-3">
       <dd className="font-display text-2xl leading-none font-semibold tabular-nums">
@@ -446,23 +446,26 @@ function resolvePhoto(placeId: string): Promise<string | null> {
 }
 
 function usePlacePhoto(place: AtlasPlace, enabled: boolean): string | null {
-  const [url, setUrl] = useState<string | null>(place.photoUrl)
+  const [found, setFound] = useState<{ placeId: string; url: string } | null>(null)
   useEffect(() => {
-    setUrl(place.photoUrl)
     if (place.photoUrl || !enabled) return
     let live = true
-    void resolvePhoto(place.id).then((u) => live && u && setUrl(u))
+    void resolvePhoto(place.id).then((url) => live && url && setFound({ placeId: place.id, url }))
     return () => {
       live = false
     }
   }, [place.id, place.photoUrl, enabled])
-  return url
+  return place.photoUrl || (found?.placeId === place.id ? found.url : null)
 }
 
 function Photo({ place, editable, className = '' }: { place: AtlasPlace; editable: boolean; className?: string }) {
   const url = usePlacePhoto(place, editable)
   const [failed, setFailed] = useState(false)
-  useEffect(() => setFailed(false), [url])
+  const [triedUrl, setTriedUrl] = useState(url)
+  if (triedUrl !== url) {
+    setTriedUrl(url)
+    setFailed(false)
+  }
   if (!url || failed) {
     // A plain cover with the flag, so a place without a photo still says where it
     // was rather than looking like a broken image.
@@ -554,7 +557,13 @@ function MemoryFeed({
     })
   }, [memories, query, year])
 
-  useEffect(() => setLimit(PAGE), [query, year])
+  // A new search or year starts from the first page again.
+  const filter = `${year ?? ''}|${query}`
+  const [pagedFilter, setPagedFilter] = useState(filter)
+  if (pagedFilter !== filter) {
+    setPagedFilter(filter)
+    setLimit(PAGE)
+  }
 
   const groups = useMemo(() => {
     const out: { key: string; items: VisitWithPlace[] }[] = []

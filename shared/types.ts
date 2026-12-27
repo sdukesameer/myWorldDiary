@@ -21,6 +21,15 @@ export type VisitSource = 'manual' | 'takeout' | 'seed' | 'csv'
  */
 export type PhotoSource = 'manual' | 'local' | 'wikimedia' | 'staticmap' | 'upload'
 
+/**
+ * The largest photo that can be uploaded: 4.5 MB.
+ *
+ * Netlify's ceiling, not a choice. A function request or response may carry 6 MB,
+ * and binary is base64-encoded on the way through, which leaves about this much.
+ * Anything larger is refused by the platform before our code runs.
+ */
+export const MAX_PHOTO_BYTES = 4.5 * 1024 * 1024
+
 export interface AtlasPlace {
   id: string
   name: string

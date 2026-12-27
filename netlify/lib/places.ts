@@ -30,11 +30,26 @@ export interface PlaceInput {
 export async function upsertPlace(db: Db, input: PlaceInput): Promise<string> {
   if (input.id) {
     const [existing] = await db
-      .select({ id: schema.places.id })
+      .select({ id: schema.places.id, name: schema.places.name, photoUrl: schema.places.photoUrl })
       .from(schema.places)
       .where(eq(schema.places.id, input.id))
       .limit(1)
-    if (existing) return existing.id
+    if (existing) {
+      // The entry form lets you rename a place and change its photo link.
+      const newPhoto = input.photoUrl && input.photoUrl !== existing.photoUrl ? input.photoUrl : null
+      if (newPhoto || input.name !== existing.name) {
+        const now = Math.floor(Date.now() / 1000)
+        await db
+          .update(schema.places)
+          .set({
+            name: input.name,
+            updatedAt: now,
+            ...(newPhoto && { photoUrl: newPhoto, photoSource: 'manual' as const, photoAttribution: null, photoFetchedAt: now }),
+          })
+          .where(eq(schema.places.id, existing.id))
+      }
+      return existing.id
+    }
   }
 
   // Coordinates are rounded to ~11m first: two geocoder lookups of the same

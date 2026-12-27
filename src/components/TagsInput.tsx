@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { parseTags } from '@/lib/tags'
 
 /**
@@ -31,6 +31,7 @@ export default function TagsInput({
 } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'tags'>) {
   const canonical = tags.join(', ')
   const [text, setText] = useState(canonical)
+  const [adopted, setAdopted] = useState(canonical)
 
   /**
    * Adopts a change that came from somewhere else — a save landing, or a bulk
@@ -38,9 +39,10 @@ export default function TagsInput({
    * is in the box already means the same set of tags, the text is left exactly as
    * typed, trailing comma and all.
    */
-  useEffect(() => {
-    setText((current) => (parseTags(current).join(', ') === canonical ? current : canonical))
-  }, [canonical])
+  if (adopted !== canonical) {
+    setAdopted(canonical)
+    if (parseTags(text).join(', ') !== canonical) setText(canonical)
+  }
 
   return (
     <input
