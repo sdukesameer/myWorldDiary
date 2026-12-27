@@ -32,8 +32,8 @@ export function InstallCard() {
 
   return (
     <div className="card overflow-hidden">
-      <div className="aurora flex items-start gap-3 p-4">
-        <span className="bg-brand grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white shadow-lg shadow-brand-2/30">
+      <div className="flex items-start gap-3 p-4">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent">
           <IconInstall size={22} />
         </span>
         <span className="min-w-0 flex-1">
@@ -122,8 +122,8 @@ export function InstallNudge() {
 
   return (
     <div className="card animate-rise overflow-hidden">
-      <div className="aurora flex items-center gap-3 p-3 pl-4">
-        <span className="bg-brand grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white">
+      <div className="flex items-center gap-3 p-3 pl-4">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent">
           <IconInstall size={20} />
         </span>
         <span className="min-w-0 flex-1">

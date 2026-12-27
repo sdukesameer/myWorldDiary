@@ -504,6 +504,7 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
         onCrash={onMapCrash}
         leg={leg}
         onSelectLeg={setLeg}
+        onOpenPlace={goToLegEnd}
         // A visitor's long-press must not open the add form. It goes through the
         // same guard as the + button, so the answer is the read-only toast rather
         // than a form that cannot save.
@@ -545,7 +546,7 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
           >
             <IconSearch size={22} />
             <span className="hidden truncate text-sm sm:inline">Search</span>
-            <kbd className="hidden rounded-md border border-line px-1.5 text-[10px] text-ink-faint lg:inline">Ctrl K</kbd>
+            <kbd className="hidden rounded-md border border-line px-1.5 text-[11px] text-ink-faint lg:inline">Ctrl K</kbd>
           </button>
         </div>
 
@@ -570,8 +571,8 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
             title="Back to the whole globe"
             className="glass pointer-events-auto min-w-0 rounded-2xl px-4 py-2 text-center active:scale-[0.98]"
           >
-            <h1 className="font-display truncate text-[15px] leading-tight font-semibold">
-              My World <span className="text-gradient">Diary</span>
+            <h1 className="font-display truncate text-base leading-tight font-semibold">
+              My World Diary
             </h1>
             {/* Outside in, the same order the globe itself resolves. Split across
                 two deliberate lines rather than left to wrap mid-pair. */}
@@ -679,7 +680,7 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
         {leg && (
           <div className="glass pointer-events-auto mx-auto flex w-full max-w-md items-center gap-2 rounded-2xl p-2 pl-3">
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-medium tracking-wide text-ink-faint uppercase">
+              <p className="text-[11px] font-medium text-ink-faint">
                 {leg.km.toLocaleString()} km
                 {leg.at > 0 &&
                   ` · ${new Date(leg.at * 1000).toLocaleDateString('en-GB', {

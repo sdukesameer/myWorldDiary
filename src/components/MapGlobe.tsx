@@ -10,7 +10,7 @@ import {
   countryLayers,
   pinLayers,
   legEndLayers,
-  peakOpacity,
+  applyTier,
   spotLayers,
   wishLayers,
 } from '@/lib/layers'
@@ -184,6 +184,8 @@ interface MapGlobeProps {
   /** The journey line currently highlighted, if any. */
   leg: SelectedLeg | null
   onSelectLeg: (leg: SelectedLeg | null) => void
+  /** Opens a place by id, wherever on the map the tap landed. */
+  onOpenPlace: (placeId: string) => void
   onLongPress?: (lngLat: { lng: number; lat: number }) => void
   /** Unix seconds. Features later than this are hidden. null shows everything. */
   timeCutoff: number | null
@@ -230,6 +232,7 @@ export default function MapGlobe({
   onCrash,
   leg,
   onSelectLeg,
+  onOpenPlace,
   onLongPress,
   timeCutoff,
   showArcs,
@@ -253,6 +256,8 @@ export default function MapGlobe({
   // it must read this through a ref rather than closing over the prop.
   const onSelectLegRef = useRef(onSelectLeg)
   onSelectLegRef.current = onSelectLeg
+  const onOpenPlaceRef = useRef(onOpenPlace)
+  onOpenPlaceRef.current = onOpenPlace
   const onCrashRef = useRef(onCrash)
   onCrashRef.current = onCrash
   /** Re-applies projection, sky, retint and our layers after a style swap. */
@@ -284,11 +289,10 @@ export default function MapGlobe({
     // layers that read it can be added once, with everything else.
     ensure(SOURCES.legEnds, EMPTY)
 
-    // MapLibre resolves label collisions by layer order — the *earlier* layer
-    // wins and the loser is simply not drawn. Appending our labels after the
-    // basemap's would silently lose "New Delhi" to the basemap's own "India".
-    // Inserting them ahead of the first basemap symbol layer gives your places
-    // priority over the background world, which is the right way round.
+    // MapLibre gives label space to the topmost layer first, and a label that does
+    // not fit is simply not drawn. Yours go under the basemap's, in the order
+    // below, so a wish or a pin wins over a visited place. Picking a single tier
+    // lifts that tier's names above the basemap: see applyTier.
     const firstSymbolId = map.getStyle().layers?.find((l) => l.type === 'symbol')?.id
 
     // Arcs and dots go on top, so a marker is never buried under basemap paint.
@@ -498,17 +502,19 @@ export default function MapGlobe({
         return
       }
 
-      const coords = (hit.geometry as GeoJSON.Point).coordinates as [number, number]
-
       // Tapping one of the highlighted ends opens that place, which is the whole
-      // reason the rings are tappable. The ring carries `placeId` rather than
-      // `id` because its own id is "from"/"to".
-      const isLegEnd = hit.layer.id === LAYERS.legEndRing
-      if (isLegEnd) onSelectLegRef.current(null)
+      // reason the rings are tappable. By id and not by position: with only
+      // countries or cities on show, the ring sits at the middle of all your
+      // places there, which is nowhere in particular.
+      if (hit.layer.id === LAYERS.legEndRing) {
+        onOpenPlaceRef.current(String(props.placeId ?? ''))
+        return
+      }
 
+      const coords = (hit.geometry as GeoJSON.Point).coordinates as [number, number]
       onSelect({
-        tier: isLegEnd ? 'spot' : props.tier,
-        id: isLegEnd ? String(props.placeId ?? '') : props.id,
+        tier: props.tier,
+        id: props.id,
         name: props.name,
         lng: coords[0],
         lat: coords[1],
@@ -902,34 +908,6 @@ function applyTimeFilter(map: maplibregl.Map, timeCutoff: number | null) {
   }
   for (const id of ARC_LAYERS) {
     if (map.getLayer(id)) map.setFilter(id, arcFilter as never)
-  }
-}
-
-/**
- * Draws one tier at every zoom, or hands the choice back to the zoom.
- *
- * By opacity rather than `visibility`: MapLibre leaves a hidden layer out of the tile
- * index that taps are looked up in, and tiles already loaded can keep that gap after
- * the layer is shown again, giving dots you can see but not open.
- *
- * Module-level for the same reason as `applyTimeFilter`: a theme swap discards the
- * layers, so this has to run again on the new ones.
- */
-function applyTier(map: maplibregl.Map, tier: GlobeTier | null, theme: MapTheme) {
-  const tiers = { countries: countryLayers(theme), cities: cityLayers(theme), spots: spotLayers(theme) }
-  const basemapLabels = map.getStyle().layers.find((l) => l.type === 'symbol' && !l.id.startsWith('mwd-'))?.id
-  for (const [name, specs] of Object.entries(tiers)) {
-    for (const spec of specs) {
-      if (!map.getLayer(spec.id)) continue
-      // The topmost label wins a collision. With one tier on show its names are the
-      // point, so they go above the basemap's; otherwise they return below them.
-      if (spec.type === 'symbol') map.moveLayer(spec.id, tier === name ? undefined : basemapLabels)
-      for (const [property, value] of Object.entries(spec.paint ?? {})) {
-        if (!property.endsWith('opacity')) continue
-        const opacity = tier === null ? value : tier === name ? peakOpacity(value) : 0
-        map.setPaintProperty(spec.id, property as never, opacity as never)
-      }
-    }
   }
 }
 

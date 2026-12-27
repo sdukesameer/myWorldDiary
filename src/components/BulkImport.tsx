@@ -543,7 +543,7 @@ export default function BulkImport({ trips = [], onClose, onImported }: BulkImpo
                     <code className="text-accent">1998</code> — only the year
                   </li>
                 </ul>
-                <p className="mt-2 text-[12px] text-ink-faint">
+                <p className="mt-2 text-xs text-ink-faint">
                   Slashed dates are read day-first, so 03/04/2019 is the 3rd of April. Every row is
                   shown back to you with the date spelled out before anything is saved.
                 </p>
@@ -627,7 +627,7 @@ export default function BulkImport({ trips = [], onClose, onImported }: BulkImpo
                   }}
                 />
               </div>
-              <p className="mx-auto max-w-sm text-[12px] leading-relaxed text-ink-faint">
+              <p className="mx-auto max-w-sm text-xs leading-relaxed text-ink-faint">
                 Paced to stay inside the free geocoder's limits, so a long sheet takes a couple of
                 minutes rather than failing half its rows. You can leave this open.
               </p>
@@ -664,7 +664,7 @@ export default function BulkImport({ trips = [], onClose, onImported }: BulkImpo
                   between one action and four hundred. With nothing ticked it means
                   all of them, which is the case that matters. */}
               <div className="space-y-2 rounded-xl bg-void/50 p-3">
-                <div className="flex items-center justify-between text-[12px]">
+                <div className="flex items-center justify-between text-xs">
                   <span className="text-ink-faint">
                     {picked.size
                       ? `Applying to ${picked.size} ticked ${picked.size === 1 ? 'row' : 'rows'}`
@@ -789,7 +789,7 @@ export default function BulkImport({ trips = [], onClose, onImported }: BulkImpo
                   : `Import ${ready.length} ${ready.length === 1 ? 'place' : 'places'}`}
               </button>
               {needsWork > 0 && stage === 'review' && (
-                <p className="text-center text-[12px] text-ink-faint">
+                <p className="text-center text-xs text-ink-faint">
                   The {needsWork} row{needsWork === 1 ? '' : 's'} still marked amber will be left
                   out. Fix or remove them to include them.
                 </p>
@@ -953,7 +953,7 @@ function ReviewRow({
             />
           </div>
 
-          <p className="truncate text-[12px] text-ink-faint">
+          <p className="truncate text-xs text-ink-faint">
             <span className="text-ink-dim">Row {row.line}</span>
             {row.date ? ` · ${describeFuzzyDate(row.date)}` : ''}
             {row.resolvedLabel ? ` · ${row.resolvedLabel}` : ''}
@@ -979,7 +979,7 @@ function ReviewRow({
           )}
 
           {problem && !busy && (
-            <p className="flex flex-wrap items-center gap-2 text-[12px] text-gold">
+            <p className="flex flex-wrap items-center gap-2 text-xs text-gold">
               {problem}
               {row.name.trim() && row.lat === null && (
                 <button onClick={onRetry} className="underline underline-offset-2">

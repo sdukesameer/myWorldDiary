@@ -19,11 +19,12 @@ import {
   IconCompass,
   IconPlus,
   IconSearch,
-  IconSparkles,
   IconStar,
   IconSuitcase,
   IconTable,
   IconX,
+  IconCalendar,
+  IconPin,
 } from '@/components/icons'
 
 /** UN member states plus observers — the denominator for "% of the world". */
@@ -63,14 +64,6 @@ export default function JournalRoute({ onLocked, access }: JournalProps) {
       </div>
     </div>
   )
-}
-
-function greeting(now: Date): string {
-  const h = now.getHours()
-  if (h < 5) return 'Up late'
-  if (h < 12) return 'Good morning'
-  if (h < 17) return 'Good afternoon'
-  return 'Good evening'
 }
 
 function JournalBody({ index, editable }: { index: AtlasIndex; editable: boolean }) {
@@ -128,11 +121,11 @@ function JournalBody({ index, editable }: { index: AtlasIndex; editable: boolean
   if (!memories.length) {
     return (
       <>
-        <Hero greeting={greeting(now)} now={now} stats={stats} km={0} />
+        <Hero now={now} stats={stats} km={0} />
         <div className="px-4 sm:px-6">
           <InstallNudge />
           <div className="card mt-6 flex flex-col items-center px-6 py-12 text-center">
-            <span className="bg-brand animate-float grid h-16 w-16 place-items-center rounded-3xl text-white shadow-xl shadow-brand-2/30">
+            <span className="grid h-16 w-16 place-items-center rounded-2xl bg-accent/15 text-accent">
               <IconCompass size={32} />
             </span>
             <h2 className="font-display mt-5 text-2xl font-semibold">Your journal starts here</h2>
@@ -158,7 +151,7 @@ function JournalBody({ index, editable }: { index: AtlasIndex; editable: boolean
 
   return (
     <>
-      <Hero greeting={greeting(now)} now={now} stats={stats} km={index.totalKm} />
+      <Hero now={now} stats={stats} km={index.totalKm} />
 
       <div className="space-y-10 px-4 sm:px-6">
         <div className="space-y-3">
@@ -168,7 +161,7 @@ function JournalBody({ index, editable }: { index: AtlasIndex; editable: boolean
 
         {aroundToday.length > 0 && (
           <section>
-            <SectionTitle icon={<IconSparkles size={18} />} title="Around this day" hint="In years gone by" />
+            <SectionTitle icon={<IconCalendar size={18} />} title="Around this day" hint="In years gone by" />
             <Rail>
               {aroundToday.map(({ v, diff }) => (
                 <MemoryTile
@@ -254,26 +247,22 @@ function JournalBody({ index, editable }: { index: AtlasIndex; editable: boolean
 /* ------------------------------------------------------------------------ */
 
 function Hero({
-  greeting,
   now,
   stats,
   km,
 }: {
-  greeting: string
   now: Date
   stats: { countries: number; cities: number; places: number }
   km: number
 }) {
   const pct = (stats.countries / COUNTRIES_IN_WORLD) * 100
   return (
-    <header className="aurora relative mb-6 overflow-hidden px-4 pt-6 pb-7 sm:px-6 md:pt-12">
+    <header className="mb-6 px-4 pt-6 pb-7 sm:px-6 md:pt-12">
       <p className="eyebrow">
         {now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
       </p>
-      <h1 className="font-display mt-1.5 text-[2rem] leading-tight font-semibold sm:text-4xl">
-        {greeting}.
-        <br />
-        <span className="text-gradient">Your world, so far.</span>
+      <h1 className="font-display mt-1.5 text-3xl leading-tight font-semibold sm:text-4xl">
+        Your world so far
       </h1>
 
       <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -293,7 +282,7 @@ function Hero({
           aria-label="Share of the world's countries visited"
         >
           <div
-            className="bg-brand h-full rounded-full transition-[width] duration-1000"
+            className="h-full rounded-full bg-accent"
             style={{ width: `${Math.max(pct, stats.countries ? 1.5 : 0)}%` }}
           />
         </div>
@@ -475,11 +464,11 @@ function Photo({ place, editable, className = '' }: { place: AtlasPlace; editabl
   const [failed, setFailed] = useState(false)
   useEffect(() => setFailed(false), [url])
   if (!url || failed) {
-    // A generated cover: the flag over the brand aurora, so a place without a
-    // photo still reads as a page in a travel journal, not a broken image.
+    // A plain cover with the flag, so a place without a photo still says where it
+    // was rather than looking like a broken image.
     return (
-      <div className={`aurora grid place-items-center bg-slate-veil ${className}`}>
-        <span className="text-4xl opacity-80">{flagEmoji(place.countryCode) || '📍'}</span>
+      <div className={`grid place-items-center bg-slate-veil text-ink-faint ${className}`}>
+        {place.countryCode ? <span className="text-4xl">{flagEmoji(place.countryCode)}</span> : <IconPin size={32} />}
       </div>
     )
   }
@@ -616,7 +605,7 @@ function MemoryFeed({
         <div className="mt-4 space-y-8">
           {groups.map((g) => (
             <div key={g.key}>
-              <h3 className="eyebrow mb-3">{monthHeading(g.key)}</h3>
+              <h3 className="text-sm font-medium text-ink-dim mb-3">{monthHeading(g.key)}</h3>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {g.items.map((v, i) => (
                   <MemoryCard
@@ -674,14 +663,14 @@ function MemoryCard({
   return (
     <button
       onClick={onOpen}
-      className="card card-hover animate-rise group flex flex-col overflow-hidden text-left"
+      className="card card-hover animate-rise flex flex-col overflow-hidden text-left"
       style={{ animationDelay: `${delay}ms` }}
     >
       <div className="relative aspect-[16/10] overflow-hidden">
         <Photo
           place={visit.place}
           editable={editable}
-          className="h-full w-full transition-transform duration-500 group-hover:scale-[1.03]"
+          className="h-full w-full"
         />
         <span className="absolute top-3 left-3 rounded-full bg-black/45 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur">
           {formatVisitRange(visit)}

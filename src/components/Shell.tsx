@@ -134,7 +134,7 @@ export default function Shell({ access, themeChoice, onCycleTheme, onLock, onSig
             onClick={add}
             aria-label="Add a place"
             title="Add a place"
-            className="bg-brand mt-2 grid h-12 w-12 place-items-center rounded-2xl text-white shadow-lg shadow-brand-2/30 transition-transform hover:scale-105 active:scale-95"
+            className="mt-2 grid h-12 w-12 place-items-center rounded-2xl bg-accent text-void transition-transform active:scale-95"
           >
             <IconPlus size={26} />
           </button>
@@ -177,7 +177,7 @@ export default function Shell({ access, themeChoice, onCycleTheme, onLock, onSig
               <button
                 onClick={add}
                 aria-label="Add a place"
-                className="bg-brand -mt-7 grid h-14 w-14 place-items-center rounded-2xl text-white shadow-xl shadow-brand-2/40 ring-4 ring-void transition-transform active:scale-90"
+                className="-mt-7 grid h-14 w-14 place-items-center rounded-2xl bg-accent text-void ring-4 ring-void transition-transform active:scale-95"
               >
                 <IconPlus size={28} />
               </button>
@@ -218,7 +218,7 @@ function Tab({ to, label, icon: Icon, end }: TabDef) {
       to={to}
       end={end}
       className={({ isActive }) =>
-        `flex flex-col items-center gap-0.5 py-1.5 text-[10.5px] font-medium transition-colors ${
+        `flex flex-col items-center gap-0.5 py-1.5 text-[11px] font-medium transition-colors ${
           isActive ? 'text-ink' : 'text-ink-faint'
         }`
       }

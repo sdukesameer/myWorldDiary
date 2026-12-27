@@ -479,7 +479,7 @@ export default function PlaceForm({
 
           {/* --- where --- */}
           <section>
-            <label className="mb-1.5 block text-xs tracking-wide text-ink-faint uppercase">
+            <label className="mb-1.5 block text-xs text-ink-faint">
               Where
             </label>
 
@@ -603,7 +603,7 @@ export default function PlaceForm({
 
               A wish has no date by definition, so the whole section goes. */}
           <section className={mode === 'wish' ? 'hidden' : undefined}>
-            <label className="mb-1.5 block text-xs tracking-wide text-ink-faint uppercase">
+            <label className="mb-1.5 block text-xs text-ink-faint">
               When
             </label>
 
@@ -714,7 +714,7 @@ export default function PlaceForm({
 
           {/* --- what --- */}
           <section className="space-y-3">
-            <label className="block text-xs tracking-wide text-ink-faint uppercase">
+            <label className="block text-xs text-ink-faint">
               {mode === 'wish' ? 'Why you want to go' : 'Memory'}
             </label>
             {mode === 'visit' && (
@@ -773,7 +773,7 @@ export default function PlaceForm({
                     key={tag}
                     type="button"
                     onClick={() => addTag(tag)}
-                    className="rounded-full bg-accent/10 px-2.5 py-1 text-[12px] text-accent active:bg-accent/25"
+                    className="rounded-full bg-accent/10 px-2.5 py-1 text-xs text-accent active:bg-accent/25"
                   >
                     + {tag}
                   </button>
@@ -786,7 +786,7 @@ export default function PlaceForm({
                 can be created from right here: making you leave the form to
                 create one first is exactly why the field went unused before. */}
             <div className={`space-y-2 ${mode === 'wish' ? 'hidden' : ''}`}>
-              <label className="block text-xs tracking-wide text-ink-faint uppercase">
+              <label className="block text-xs text-ink-faint">
                 Part of a trip
               </label>
               <select
@@ -832,7 +832,7 @@ export default function PlaceForm({
 
           {/* --- photo --- */}
           <section>
-            <label className="mb-1.5 block text-xs tracking-wide text-ink-faint uppercase">
+            <label className="mb-1.5 block text-xs text-ink-faint">
               Photo
             </label>
             <div className="flex gap-2">

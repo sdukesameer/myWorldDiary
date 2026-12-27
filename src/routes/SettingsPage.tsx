@@ -151,7 +151,7 @@ export default function SettingsPage({
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <section>
-      <h2 className="eyebrow mb-2.5 px-1">{title}</h2>
+      <h2 className="text-sm font-medium text-ink-dim mb-2.5 px-1">{title}</h2>
       {children}
       {hint && <p className="mt-2 px-1 text-xs leading-relaxed text-ink-faint">{hint}</p>}
     </section>

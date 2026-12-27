@@ -149,7 +149,7 @@ function WishDetail({
       <CloseButton onClose={onClose} />
 
       <header className="pr-12">
-        <p className="flex items-center gap-1.5 text-xs tracking-wide text-violet uppercase">
+        <p className="flex items-center gap-1.5 text-xs text-violet">
           <IconBookmark size={14} />
           On the wishlist
         </p>
@@ -334,7 +334,7 @@ function SpotDetail({
               disabled={uploading}
               aria-label={photo ? 'Replace this photo' : 'Add your own photo'}
               title={photo ? 'Replace this photo' : 'Add your own photo'}
-              className="glass flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium active:scale-95 disabled:opacity-50"
+              className="glass flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium active:scale-95 disabled:opacity-50"
             >
               {uploading ? <IconSpinner size={15} /> : <IconUpload size={15} />}
               {uploading ? 'Uploading…' : photo ? 'Replace' : 'Add photo'}
@@ -357,7 +357,7 @@ function SpotDetail({
         {uploadError && (
           <p
             role="alert"
-            className="absolute inset-x-2 bottom-2 rounded-lg bg-rose/90 px-2.5 py-1.5 text-[12px] text-white"
+            className="absolute inset-x-2 bottom-2 rounded-lg bg-rose/90 px-2.5 py-1.5 text-xs text-white"
           >
             {uploadError}
           </p>
@@ -372,12 +372,12 @@ function SpotDetail({
       </div>
 
       {attribution && photo && !photoFailed && (
-        <p className="px-4 pt-1.5 text-[10px] text-ink-faint">{attribution}</p>
+        <p className="px-4 pt-1.5 text-[11px] text-ink-faint">{attribution}</p>
       )}
 
       <div className="space-y-3 p-4">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <p className="text-xs tracking-wide text-ink-faint uppercase">
+          <p className="text-xs text-ink-faint">
             {ordered.length === 1 ? '1 visit' : `${ordered.length} visits`}
           </p>
           {/* Distance from the city you come back to most. Skipped when this *is*
@@ -393,7 +393,7 @@ function SpotDetail({
             from a list — you only ever notice it standing next to the place. */}
         {nearbyWishes.length > 0 && (
           <div className="rounded-xl border border-violet/25 bg-violet/5 p-3">
-            <p className="flex items-center gap-1.5 text-[11px] tracking-wide text-violet uppercase">
+            <p className="flex items-center gap-1.5 text-[11px] text-violet">
               <IconBookmark size={13} />
               On your wishlist, nearby
             </p>
@@ -455,7 +455,7 @@ function SpotDetail({
             {/* Which journey this belonged to, so ten Delhi entries read as one
                 trip rather than ten unrelated days. */}
             {visit.tripId && trips.get(visit.tripId) && (
-              <p className="mt-2 flex items-center gap-1.5 text-[12px] text-ink-faint">
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-ink-faint">
                 <IconSuitcase size={15} />
                 {trips.get(visit.tripId)!.title}
               </p>

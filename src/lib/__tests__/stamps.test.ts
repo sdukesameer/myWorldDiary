@@ -131,6 +131,30 @@ describe('collectStamps, by year and without home', () => {
     expect(years).toEqual([2026, 2024])
   })
 
+  it('keeps a city across the border from home, and one a home is only near', () => {
+    const cities = (pin: object, places: ReturnType<typeof place>[]) =>
+      collectStamps(
+        buildIndex({
+          places, visits: places.map((p) => visit(p.id, p.id, '2024-05-01')), trips: [], wishes: [],
+          pins: [{ ...home, ...pin }], generatedAt: 0,
+        } as unknown as AtlasPayload),
+      ).cities.map((c) => c.name)
+
+    const singapore = { ...place('s', 'Singapore', 1.284, 103.861), countryCode: 'SG', countryName: 'Singapore' }
+    expect(cities({ lat: 1.49, lng: 103.74, countryCode: 'MY' }, [singapore])).toEqual(['Singapore'])
+
+    // Home 45 km north of Kolkata, out of the city; the visit is on its near edge.
+    const kolkata = place('k', 'Kolkata', 22.72, 88.4)
+    expect(cities({ lat: 22.97, lng: 88.4, countryCode: 'IN' }, [kolkata])).toEqual(['Kolkata'])
+
+    // Home in a suburb hides the whole city, wherever in it the visits were.
+    const redFort = place('r', 'Delhi', 28.656, 77.241)
+    expect(cities({ lat: 28.42, lng: 77.04, countryCode: 'IN' }, [redFort])).toEqual([])
+
+    // Home in a small town no city list knows.
+    expect(cities({ lat: 34.15, lng: 77.58, countryCode: 'IN' }, [place('l', 'Leh', 34.16, 77.57)])).toEqual([])
+  })
+
   it('hides nothing without a home pin', () => {
     expect(collectStamps(diary([])).cities.map((c) => c.name)).toEqual(['Kolkata', 'Dhanbad', 'Goa'])
     expect(collectStamps(diary([{ ...home, isHome: false }])).cities).toHaveLength(3)

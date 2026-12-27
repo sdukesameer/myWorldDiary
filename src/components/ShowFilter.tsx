@@ -102,7 +102,7 @@ export default function ShowFilter({ show, onShowChange, cities, tags, tag, onTa
             className="fixed inset-0 z-10 cursor-default"
           />
           <div className="glass absolute bottom-14 left-0 z-20 max-h-[min(28rem,60dvh)] w-72 overflow-y-auto rounded-xl p-2">
-            <p className="px-1 pb-1.5 text-[11px] tracking-wide text-ink-faint uppercase">Show only</p>
+            <p className="px-1 pb-1.5 text-[11px] text-ink-faint">Show only</p>
 
             <div role="group" aria-label="Level of detail" className="flex rounded-lg bg-raise p-1">
               {MODES.map(({ id, label: text }) => (
@@ -113,7 +113,7 @@ export default function ShowFilter({ show, onShowChange, cities, tags, tag, onTa
                     onShowChange(id === 'all' ? { kind: 'all' } : { kind: 'tier', tier: id })
                     setOpen(false)
                   }}
-                  className={`flex-1 rounded-md px-1 py-2 text-[13px] font-medium ${
+                  className={`flex-1 rounded-md px-1 py-2 text-sm font-medium ${
                     mode === id ? 'bg-accent text-void' : 'text-ink-dim'
                   }`}
                 >
@@ -159,7 +159,7 @@ export default function ShowFilter({ show, onShowChange, cities, tags, tag, onTa
 
             {tags.length > 0 && (
               <>
-                <p className="px-1 pt-3 pb-1 text-[11px] tracking-wide text-ink-faint uppercase">Tag</p>
+                <p className="px-1 pt-3 pb-1 text-[11px] text-ink-faint">Tag</p>
                 <ul>
                   {tags.map(({ tag: t, count }) => (
                     <li key={t}>
@@ -174,7 +174,7 @@ export default function ShowFilter({ show, onShowChange, cities, tags, tag, onTa
                         }`}
                       >
                         <span className="min-w-0 flex-1 truncate">{t}</span>
-                        <span className="shrink-0 text-[12px] text-ink-faint">{count}</span>
+                        <span className="shrink-0 text-xs text-ink-faint">{count}</span>
                         {t === tag && <IconCheck size={15} />}
                       </button>
                     </li>

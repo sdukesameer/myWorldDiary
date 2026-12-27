@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../../../public/sw.js', import.meta.url), '
 /** Runs the real service worker against just enough of a browser to count. */
 function browser() {
   const stores = new Map<string, Map<string, string>>()
-  const state = { badge: 0, shown: 0, windows: [] as { visibilityState: string; url: string }[] }
+  const state = { badge: 0, shown: 0, windows: [] as { visibilityState: string; url: string }[], onSetBadge: async () => {} }
   const caches = {
     open: async (name: string) => {
       if (!stores.has(name)) stores.set(name, new Map())
@@ -28,7 +28,10 @@ function browser() {
       addEventListener: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler),
       location: { origin: 'https://diary.test' },
       navigator: {
-        setAppBadge: async (n: number) => void (state.badge = n),
+        setAppBadge: async (n: number) => {
+          await state.onSetBadge()
+          state.badge = n
+        },
         clearAppBadge: async () => void (state.badge = 0),
       },
       registration: { showNotification: async () => void (state.shown += 1) },
@@ -98,6 +101,24 @@ describe('service worker: unread count on the app icon', () => {
     b.state.windows = [{ visibilityState: 'visible', url: 'https://diary.test/' }]
     await b.start()('push', push('a'))
     expect(b.state).toMatchObject({ shown: 1, badge: 0 })
+  })
+
+  it('leaves nothing behind when the app is opened while a push is being counted', async () => {
+    const send = b.start()
+    await send('push', push('a'))
+    // The worker has already seen no window, and is writing, as the app opens and
+    // clears everything.
+    const set = b.state.onSetBadge
+    b.state.onSetBadge = async () => {
+      b.state.onSetBadge = set
+      b.state.windows = [{ visibilityState: 'visible', url: 'https://diary.test/' }]
+      await b.caches.delete('unread')
+    }
+    await send('push', push('b'))
+    expect(b.state.badge).toBe(0)
+    b.state.windows = []
+    await send('push', push('c'))
+    expect(b.state.badge).toBe(1)
   })
 
   it('keeps the count when a new version of the app activates', async () => {

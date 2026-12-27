@@ -78,7 +78,7 @@ export default function Settings({ index, onChanged, onImportCsv }: SettingsProp
     <div className="space-y-8">
           {/* --- your places --- */}
           <section>
-            <h3 className="mb-2 flex items-center gap-2 text-xs tracking-wide text-ink-faint uppercase">
+            <h3 className="mb-2 flex items-center gap-2 text-sm font-medium text-ink-dim">
               <IconHome size={15} />
               Home and your places
             </h3>
@@ -94,7 +94,7 @@ export default function Settings({ index, onChanged, onImportCsv }: SettingsProp
           {/* --- trips --- */}
           {index.tripsById.size > 0 && (
             <section>
-              <h3 className="mb-2 flex items-center gap-2 text-xs tracking-wide text-ink-faint uppercase">
+              <h3 className="mb-2 flex items-center gap-2 text-sm font-medium text-ink-dim">
                 <IconSuitcase size={15} />
                 Trips
               </h3>
@@ -122,7 +122,7 @@ export default function Settings({ index, onChanged, onImportCsv }: SettingsProp
               Two one-off jobs that only make sense on a diary that already has
               history in it. Both are additive: neither can remove anything. */}
           <section>
-            <h3 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Tidy up</h3>
+            <h3 className="mb-2 text-sm font-medium text-ink-dim">Tidy up</h3>
             <div className="space-y-2">
               <GroupIntoTrips
                 index={index}
@@ -147,7 +147,7 @@ export default function Settings({ index, onChanged, onImportCsv }: SettingsProp
 
           {/* --- data --- */}
           <section>
-            <h3 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Your data</h3>
+            <h3 className="mb-2 text-sm font-medium text-ink-dim">Your data</h3>
             <div className="space-y-2">
               <button
                 onClick={onImportCsv}
@@ -202,7 +202,7 @@ export default function Settings({ index, onChanged, onImportCsv }: SettingsProp
               </p>
 
               <div className="mt-3 space-y-1.5 rounded-xl border border-rose/20 p-3">
-                <p className="text-xs tracking-wide text-rose/90 uppercase">Undo an import</p>
+                <p className="text-xs text-rose/90">Undo an import</p>
                 <button
                   onClick={() => undo('csv')}
                   disabled={busy !== null}
@@ -335,7 +335,7 @@ function TripRow({
       ) : (
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{trip.title}</span>
-          <span className="block text-[12px] text-ink-faint">
+          <span className="block text-xs text-ink-faint">
             {visitCount} {visitCount === 1 ? 'entry' : 'entries'}
             {trip.startDate ? ` · from ${trip.startDate}` : ''}
           </span>
@@ -491,7 +491,7 @@ function TripMembers({
         {needle && (
           <ul className="mt-1.5 space-y-1">
             {candidates.length === 0 && (
-              <li className="px-1 py-1 text-[12px] text-ink-faint">
+              <li className="px-1 py-1 text-xs text-ink-faint">
                 Nothing else matches “{query.trim()}”.
               </li>
             )}
@@ -505,7 +505,7 @@ function TripMembers({
                     <IconPlus size={15} />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium">{v.place.name}</span>
+                    <span className="block truncate text-sm font-medium">{v.place.name}</span>
                     <span className="block text-[11px] text-ink-faint">
                       {formatVisitDate(v.visitedOn, v.precision)}
                       {v.tripId ? ' · moving out of another trip' : ''}
@@ -562,7 +562,7 @@ function TripMembers({
                     <IconCheck size={13} />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium">{v.place.name}</span>
+                    <span className="block truncate text-sm font-medium">{v.place.name}</span>
                     <span className="block text-[11px] text-ink-faint">
                       {formatVisitDate(v.visitedOn, v.precision)}
                       {out ? ' · will leave this trip' : ''}
@@ -588,14 +588,14 @@ function TripMembers({
               setAdding(new Set())
             }}
             disabled={busy}
-            className="rounded-lg px-2.5 py-1.5 text-[12px] text-ink-dim active:bg-raise disabled:opacity-40"
+            className="rounded-lg px-2.5 py-1.5 text-xs text-ink-dim active:bg-raise disabled:opacity-40"
           >
             Discard
           </button>
           <button
             onClick={save}
             disabled={busy}
-            className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-void disabled:opacity-40"
+            className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-void disabled:opacity-40"
           >
             {busy && <IconSpin size={13} />}
             Save
@@ -719,12 +719,12 @@ function PinManager({
                   <span className="block truncate font-medium">
                     {pin.label}
                     {pin.isHome && (
-                      <span className="ml-1.5 rounded-full bg-emerald/15 px-1.5 py-0.5 text-[10px] tracking-wide text-emerald uppercase">
-                        home
+                      <span className="ml-1.5 rounded-full bg-emerald/15 px-1.5 py-0.5 text-[11px] text-emerald">
+                        Home
                       </span>
                     )}
                   </span>
-                  <span className="block truncate text-[12px] text-ink-faint">
+                  <span className="block truncate text-xs text-ink-faint">
                     {[pin.cityName, pin.countryName].filter(Boolean).join(', ') ||
                       `${pin.lat.toFixed(3)}, ${pin.lng.toFixed(3)}`}
                   </span>
@@ -797,9 +797,9 @@ function PinManager({
               </span>
               <span className="min-w-0 flex-1 text-sm">
                 <span className="block truncate font-medium">{chosen.name}</span>
-                <span className="block truncate text-[12px] text-ink-faint">{chosen.label}</span>
+                <span className="block truncate text-xs text-ink-faint">{chosen.label}</span>
               </span>
-              <button onClick={() => setChosen(null)} className="shrink-0 text-[12px] text-ink-dim">
+              <button onClick={() => setChosen(null)} className="shrink-0 text-xs text-ink-dim">
                 Change
               </button>
             </div>
@@ -839,7 +839,7 @@ function PinManager({
                         className="w-full px-2.5 py-2 text-left text-sm active:bg-raise"
                       >
                         <span className="block truncate font-medium">{hit.name}</span>
-                        <span className="block truncate text-[12px] text-ink-faint">
+                        <span className="block truncate text-xs text-ink-faint">
                           {hit.label}
                         </span>
                       </button>
@@ -1107,7 +1107,7 @@ function TripReview({
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4">
           <label className="block">
-            <span className="mb-1 block text-xs tracking-wide text-ink-faint uppercase">
+            <span className="mb-1 block text-xs text-ink-faint">
               Trip name
             </span>
             <input
@@ -1129,7 +1129,7 @@ function TripReview({
                     setTitles((prev) => new Map(prev).set(step, t.title))
                     setAttachTo((prev) => new Map(prev).set(step, t.id))
                   }}
-                  className="flex items-center gap-1.5 rounded-full bg-raise px-2.5 py-1 text-[12px] active:bg-raise-strong"
+                  className="flex items-center gap-1.5 rounded-full bg-raise px-2.5 py-1 text-xs active:bg-raise-strong"
                 >
                   <IconSuitcase size={13} />
                   {t.title}
@@ -1142,7 +1142,7 @@ function TripReview({
           )}
 
           {attached && (
-            <div className="flex items-center gap-2 rounded-xl bg-accent/10 p-2.5 text-[12px]">
+            <div className="flex items-center gap-2 rounded-xl bg-accent/10 p-2.5 text-xs">
               <span className="shrink-0 text-accent">
                 <IconSuitcase size={16} />
               </span>
@@ -1433,7 +1433,7 @@ function FindDuplicates({
       </div>
 
       {pairs.length === 0 && (
-        <p className="mt-1 text-[12px] leading-relaxed text-ink-faint">
+        <p className="mt-1 text-xs leading-relaxed text-ink-faint">
           Every place in the diary is either far enough apart or named differently enough to be
           its own entry.
         </p>
@@ -1442,15 +1442,15 @@ function FindDuplicates({
       <ul className="mt-2 space-y-2">
         {pairs.map((pair) => (
           <li key={pair.drop.id} className="rounded-lg bg-raise p-2.5">
-            <p className="text-[11px] tracking-wide text-ink-faint uppercase">{pair.reason}</p>
-            <p className="mt-1 text-[13px]">
+            <p className="text-[11px] text-ink-faint">{pair.reason}</p>
+            <p className="mt-1 text-sm">
               <span className="font-semibold">{pair.keep.name}</span>
               <span className="text-ink-faint">
                 {' '}
                 · keeps {pair.keepVisits} {pair.keepVisits === 1 ? 'entry' : 'entries'}
               </span>
             </p>
-            <p className="text-[13px] text-ink-dim">
+            <p className="text-sm text-ink-dim">
               absorbs <span className="font-medium">{pair.drop.name}</span>
               <span className="text-ink-faint">
                 {' '}
@@ -1463,14 +1463,14 @@ function FindDuplicates({
                   setIgnored((prev) => new Set(prev).add(pair.drop.id))
                 }
                 disabled={busy !== null}
-                className="rounded-lg px-2.5 py-1.5 text-[12px] text-ink-dim active:bg-raise-strong disabled:opacity-40"
+                className="rounded-lg px-2.5 py-1.5 text-xs text-ink-dim active:bg-raise-strong disabled:opacity-40"
               >
                 Different places
               </button>
               <button
                 onClick={() => merge(pair.keep.id, pair.drop.id, pair.keep.name)}
                 disabled={busy !== null}
-                className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-void disabled:opacity-40"
+                className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-void disabled:opacity-40"
               >
                 {busy === pair.drop.id && <IconSpin size={13} />}
                 Merge

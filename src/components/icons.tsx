@@ -466,16 +466,6 @@ export function IconInstall(props: IconProps) {
   )
 }
 
-/** Something new or worth a look. */
-export function IconSparkles(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M10 3.5 11.6 8a2 2 0 0 0 1.3 1.3l4.6 1.6-4.6 1.6a2 2 0 0 0-1.3 1.3L10 18.5l-1.6-4.6a2 2 0 0 0-1.3-1.3L2.5 11l4.6-1.6A2 2 0 0 0 8.4 8L10 3.5Z" />
-      <path d="M18.5 3v4M16.5 5h4M18 16.5v3M16.5 18h3" />
-    </Svg>
-  )
-}
-
 /** The globe tab: a map pin over a meridian. */
 export function IconMap(props: IconProps) {
   return (

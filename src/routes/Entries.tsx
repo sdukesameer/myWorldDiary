@@ -279,7 +279,7 @@ export default function EntriesRoute({ onLocked, access, onSignedIn }: EntriesRo
 
         {/* --- select all --- */}
         <div
-          className={`flex items-center justify-between px-1 text-[12px] ${
+          className={`flex items-center justify-between px-1 text-xs ${
             editable ? '' : 'hidden'
           }`}
         >
@@ -298,7 +298,7 @@ export default function EntriesRoute({ onLocked, access, onSignedIn }: EntriesRo
                 e.currentTarget.selectedIndex = 0
               }}
               aria-label={`Set the trip for ${selected.size} entries`}
-              className="field field-sm min-w-0 flex-1 text-[12px]"
+              className="field field-sm min-w-0 flex-1 text-xs"
             >
               <option value="__">Move {selected.size} to a trip…</option>
               <option value="">No trip</option>
@@ -318,7 +318,7 @@ export default function EntriesRoute({ onLocked, access, onSignedIn }: EntriesRo
                 if (tags.length) applyToSelected({ tags })
                 e.currentTarget.value = ''
               }}
-              className="field field-sm min-w-0 flex-1 text-[12px]"
+              className="field field-sm min-w-0 flex-1 text-xs"
             />
           </div>
         )}
@@ -380,7 +380,7 @@ export default function EntriesRoute({ onLocked, access, onSignedIn }: EntriesRo
                         value={edit?.tripId ?? visit.tripId ?? ''}
                         onChange={(e) => editOne(visit.id, { tripId: e.target.value || null })}
                         aria-label={`Trip for ${visit.place.name}`}
-                        className="field field-sm w-36 shrink-0 text-[12px]"
+                        className="field field-sm w-36 shrink-0 text-xs"
                       >
                         <option value="">No trip</option>
                         {trips.map((t) => (
@@ -394,7 +394,7 @@ export default function EntriesRoute({ onLocked, access, onSignedIn }: EntriesRo
                         onChange={(tags) => editOne(visit.id, { tags })}
                         placeholder="tags"
                         aria-label={`Tags for ${visit.place.name}`}
-                        className="field field-sm w-40 shrink-0 text-[12px]"
+                        className="field field-sm w-40 shrink-0 text-xs"
                       />
                       <span className="shrink-0 text-sm">{flagEmoji(visit.place.countryCode)}</span>
                     </div>
@@ -403,7 +403,7 @@ export default function EntriesRoute({ onLocked, access, onSignedIn }: EntriesRo
                       to={`/?place=${visit.place.id}`}
                       className="flex min-w-0 flex-1 items-baseline gap-3 py-2.5 pl-3"
                     >
-                      <span className="w-24 shrink-0 text-[12px] text-ink-faint">
+                      <span className="w-24 shrink-0 text-xs text-ink-faint">
                         {formatVisitDate(visit.visitedOn, visit.precision)}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-sm">

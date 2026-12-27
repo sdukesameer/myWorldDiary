@@ -21,8 +21,9 @@ export interface PlaceInput {
  * Find-or-create a place.
  *
  * Country and city *bubbles* on the globe are not stored as rows — they are
- * derived on the client by grouping these places by `countryCode` / `cityName`
- * and averaging their coordinates (see src/lib/atlas.ts). That keeps the table
+ * derived on the client by grouping these places by `countryCode`, or by distance
+ * to a real city (src/lib/cityGroups.ts), and averaging their coordinates (see
+ * src/lib/atlas.ts). That keeps the table
  * to only places you actually went, and means each aggregate dot sits at the
  * true centre of your visits rather than at some arbitrary national centroid.
  */

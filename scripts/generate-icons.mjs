@@ -24,148 +24,74 @@ import { fileURLToPath } from 'node:url'
 const publicDir = join(fileURLToPath(new URL('..', import.meta.url)), 'public')
 mkdirSync(publicDir, { recursive: true })
 
-const BG = [5, 7, 15]
-const OCEAN_A = [12, 74, 110]
-const OCEAN_B = [56, 189, 248]
-const LAND = [226, 232, 240]
-const PIN = [251, 191, 36]
+/** The dark theme's card colour and accent, from src/index.css. */
+const TILE = [12, 17, 34]
+const MARK = [76, 201, 240]
 
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t))
 
-/**
- * Coarse landmass mask, built from overlapping ellipses rather than rectangles.
- *
- * Ellipses union into organic silhouettes; axis-aligned boxes plus noise read
- * as stripes at icon size, which is not what a globe looks like.
- * Each entry is [centreLat, centreLng, latRadius, lngRadius].
- */
-const BLOBS = [
-  [55, -100, 20, 36], // Canada
-  [38, -98, 13, 24], // United States
-  [66, -145, 8, 18], // Alaska
-  [72, -42, 10, 17], // Greenland
-  [16, -90, 7, 9], // Central America
-  [-6, -60, 15, 15], // Amazon basin
-  [-30, -63, 15, 10], // Southern cone
-  [52, 15, 13, 25], // Europe
-  [62, 30, 9, 22], // Scandinavia / west Russia
-  [12, 12, 15, 16], // West Africa
-  [2, 25, 14, 14], // Congo
-  [-22, 26, 12, 12], // Southern Africa
-  [28, 45, 10, 14], // Arabia
-  [24, 79, 11, 12], // India
-  [55, 85, 15, 45], // Siberia
-  [38, 100, 14, 28], // Central / East Asia
-  [2, 112, 9, 16], // Indonesia
-  [-24, 134, 11, 19], // Australia
-  [-42, 172, 5, 5], // New Zealand
-]
+/* The mark, in the units of the SVG in src/components/Logo.tsx and public/icon.svg:
+   a globe, and one dashed journey over it. Change one and change all three. */
+const CENTRE = [20, 21]
+const RADIUS = 10.5
+const MERIDIAN = 4.6
+const ROUTE = [[6.5, 13.5], [12, 3], [28, 2], [33.5, 10.5]]
+const DASH = 2.2
+const GAP = 3.4
 
-/** Cheap value noise — deterministic, just enough to rough up the coastlines. */
-function noise(lat, lng) {
-  const a = Math.sin(lat * 0.7 + lng * 0.31) * 0.5
-  const b = Math.sin(lat * 1.9 - lng * 0.77) * 0.3
-  const c = Math.sin(lng * 2.3 + 1.7) * 0.2
-  return a + b + c
+/** Points along the route with the distance travelled to each. */
+const route = []
+for (let i = 0; i <= 200; i++) {
+  const t = i / 200
+  const u = 1 - t
+  const [x, y] = [0, 1].map(
+    (k) => u ** 3 * ROUTE[0][k] + 3 * u * u * t * ROUTE[1][k] + 3 * u * t * t * ROUTE[2][k] + t ** 3 * ROUTE[3][k],
+  )
+  const last = route[i - 1]
+  route.push({ x, y, along: last ? last.along + Math.hypot(x - last.x, y - last.y) : 0 })
 }
 
-/**
- * At 16 or 32 pixels across, nineteen landmasses plus coastline noise is not a
- * globe — it is dithered mush. The small sizes keep only the blobs big enough to
- * survive, grown slightly so they still read as continents.
- */
-function blobsFor(size) {
-  if (size > 48) return BLOBS
-  return BLOBS.filter(([, , rLat]) => rLat >= 11).map(([cLat, cLng, rLat, rLng]) => [
-    cLat,
-    cLng,
-    rLat * 1.25,
-    rLng * 1.25,
-  ])
-}
+const ellipse = Array.from({ length: 240 }, (_, i) => {
+  const a = (i / 240) * Math.PI * 2
+  return { x: CENTRE[0] + MERIDIAN * Math.cos(a), y: CENTRE[1] + RADIUS * Math.sin(a) }
+})
 
-function isLand(lat, lng, blobs) {
-  for (const [cLat, cLng, rLat, rLng] of blobs) {
-    // Longitudes wrap, so measure the shorter way round the sphere.
-    let dLng = lng - cLng
-    if (dLng > 180) dLng -= 360
-    if (dLng < -180) dLng += 360
-
-    const d = ((lat - cLat) / rLat) ** 2 + (dLng / rLng) ** 2
-    if (d <= 1 + noise(lat, lng) * 0.18) return true
-  }
-  return false
-}
+const nearest = (points, x, y) => Math.min(...points.map((p) => Math.hypot(p.x - x, p.y - y)))
 
 function render(size) {
   const px = new Uint8Array(size * size * 4)
-  const blobs = blobsFor(size)
-  const c = size / 2
-  // Small icons are drawn edge to edge: at 16px, a 20% margin throws away more
-  // than half the pixels the globe had to work with.
-  const r = size <= 48 ? size * 0.47 : size * 0.4
-  // Light from the upper left, so the sphere reads as a sphere.
-  const lightX = -0.45
-  const lightY = -0.5
-  const lightZ = 0.74
+  // A favicon has no room for dashes or fine lines: it gets a solid route, thicker
+  // strokes and less margin. The others stay clear of a launcher's circular crop.
+  const small = size <= 48
+  const zoom = small ? 1.12 : 0.88
+  const thick = small ? 3 : 1.8
+  const thin = small ? 2 : 1.4
+  const dashes = small ? route : route.filter((p) => p.along % (DASH + GAP) <= DASH)
 
-  const set = (x, y, [red, green, blue], alpha = 255) => {
-    const i = (y * size + x) * 4
-    px[i] = red
-    px[i + 1] = green
-    px[i + 2] = blue
-    px[i + 3] = alpha
-  }
+  // The middle of the mark rather than of the globe, since the route reaches up.
+  const [midX, midY] = [20.75, 18.2]
+  const unit = (size / 40) * zoom
 
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const dx = (x - c) / r
-      const dy = (y - c) / r
-      const d2 = dx * dx + dy * dy
+  for (let py = 0; py < size; py++) {
+    for (let qx = 0; qx < size; qx++) {
+      const x = (qx + 0.5 - size / 2) / unit + midX
+      const y = (py + 0.5 - size / 2) / unit + midY
+      /** How much of this pixel a stroke covers, which is what smooths its edge. */
+      const cover = (distance, width) => Math.max(0, Math.min(1, (width / 2 - distance) * unit + 0.5))
 
-      if (d2 > 1) {
-        // Outside the globe: background plus a soft atmospheric halo.
-        const glow = Math.max(0, 1 - (Math.sqrt(d2) - 1) * 3.2)
-        set(x, y, mix(BG, OCEAN_B, glow * 0.22))
-        continue
-      }
+      const fromCentre = Math.hypot(x - CENTRE[0], y - CENTRE[1])
+      const solid = Math.max(
+        cover(Math.abs(fromCentre - RADIUS), thick),
+        cover(nearest(dashes, x, y), thick),
+        cover(Math.hypot(x - ROUTE[3][0], y - ROUTE[3][1]), small ? 6 : 4.8),
+      )
+      const faint =
+        fromCentre > RADIUS ? 0 : Math.max(cover(Math.abs(y - CENTRE[1]), thin), small ? 0 : cover(nearest(ellipse, x, y), thin))
 
-      const dz = Math.sqrt(1 - d2)
-      const shade = Math.max(0.18, dx * lightX + dy * lightY + dz * lightZ)
-
-      // Unproject the sphere surface back to lat/lng, with a slight tilt so
-      // India (the seed data's centre of gravity) faces the viewer.
-      const lat = Math.asin(Math.max(-1, Math.min(1, dy * -1))) * (180 / Math.PI)
-      const lng = Math.atan2(dx, dz) * (180 / Math.PI) + 78
-
-      const wrapped = ((((lng + 180) % 360) + 360) % 360) - 180
-      const base = isLand(lat, wrapped, blobs) ? LAND : mix(OCEAN_A, OCEAN_B, (dz + 1) / 2.6)
-
-      // Rim light along the terminator.
-      const rim = Math.pow(1 - dz, 3) * 0.55
-      set(x, y, mix(base.map((v) => Math.round(v * shade)), OCEAN_B, rim))
+      const [r, g, b] = mix(TILE, MARK, Math.max(solid, faint * 0.6))
+      px.set([r, g, b, 255], (py * size + qx) * 4)
     }
   }
-
-  // A single gold pin, the same colour the globe uses for visited places. It is
-  // the only thing distinguishing this from any other blue globe, so at small
-  // sizes it gets proportionally bigger rather than vanishing.
-  const pinX = Math.round(c + r * 0.16)
-  const pinY = Math.round(c - r * 0.2)
-  const pinR = Math.max(2, size * (size <= 48 ? 0.13 : 0.055))
-  for (let y = Math.floor(pinY - pinR); y <= Math.ceil(pinY + pinR); y++) {
-    for (let x = Math.floor(pinX - pinR); x <= Math.ceil(pinX + pinR); x++) {
-      if (x < 0 || y < 0 || x >= size || y >= size) continue
-      const dist = Math.hypot(x - pinX, y - pinY)
-      if (dist > pinR) continue
-      // Antialias the edge so it does not look jagged at 180px.
-      const alpha = Math.min(1, (pinR - dist) * 1.6)
-      const i = (y * size + x) * 4
-      const existing = [px[i], px[i + 1], px[i + 2]]
-      set(x, y, mix(existing, PIN, alpha))
-    }
-  }
-
   return px
 }
 

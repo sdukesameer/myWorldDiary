@@ -16,6 +16,8 @@ export interface CityGroup {
   key: string
   name: string
   countryCode: string | null
+  /** Whether it is on the city or destination list, or only named after a place. */
+  known: boolean
 }
 
 interface Hub extends LngLat {
@@ -23,8 +25,12 @@ interface Hub extends LngLat {
   cc: string
 }
 
-/** This close to a city's centre, you were in that city. */
-const CORE_KM = 30
+/**
+ * This close to a city's centre, you were in that city. The same distance within
+ * which scripts/generate-hubs.mjs drops a smaller city for a bigger one, so that
+ * a dropped one (Sharjah, beside Dubai) always lands in the one that replaced it.
+ */
+const CORE_KM = 40
 /** This close, you were around it, provided you were also in it. */
 const REACH_KM = 100
 /** Places near no city on the list gather around each other instead. */
@@ -68,15 +74,35 @@ function nearest<T extends LngLat>(at: LngLat, options: T[], within: (option: T)
 }
 
 /** The position is in the key because one country can have two cities of a name. */
-function toGroup(name: string, countryCode: string | null, at: LngLat): CityGroup {
-  return { key: `${countryCode ?? '??'}:${name}@${at.lat.toFixed(1)},${at.lng.toFixed(1)}`, name, countryCode }
+function toGroup(name: string, countryCode: string | null, at: LngLat, known: boolean): CityGroup {
+  return { key: `${countryCode ?? '??'}:${name}@${at.lat.toFixed(1)},${at.lng.toFixed(1)}`, name, countryCode, known }
+}
+
+type Spot = LngLat & { countryCode: string | null }
+
+function destinationAt(at: Spot): Hub | null {
+  return nearest(
+    at,
+    DESTINATIONS.filter((d) => d.cc === at.countryCode),
+    (d) => d.km,
+  )
+}
+
+function hubAt(at: Spot): Hub | null {
+  return nearest(at, HUBS.get(at.countryCode ?? '') ?? [], () => CORE_KM)
+}
+
+/** The listed city or destination a point is in, whether or not you have been. */
+export function knownCityAt(at: Spot): CityGroup | null {
+  const hub = destinationAt(at) ?? hubAt(at)
+  return hub && toGroup(hub.name, hub.cc, hub, true)
 }
 
 /**
  * placeId -> its group, for every place that belongs to one.
  *
- * Give it the visited places, most important first: where no known city is near,
- * the earliest in the list names the group.
+ * Give it the visited places, first visited first: where no known city is near, the
+ * earliest in the list names the group.
  */
 export function groupPlacesByCity(places: AtlasPlace[]): Map<string, CityGroup> {
   const groups = new Map<string, CityGroup>()
@@ -88,22 +114,21 @@ export function groupPlacesByCity(places: AtlasPlace[]): Map<string, CityGroup> 
     // A whole country is not in any city, wherever its centre happens to fall.
     if (place.kind === 'country') continue
 
-    const destination = nearest(
-      place,
-      DESTINATIONS.filter((d) => d.cc === place.countryCode),
-      (d) => d.km,
-    )
-    const hub = destination ?? nearest(place, HUBS.get(place.countryCode ?? '') ?? [], () => CORE_KM)
+    const destination = destinationAt(place)
+    const hub = destination ?? hubAt(place)
     if (!hub) {
       unsettled.push(place)
       continue
     }
     if (!destination) visitedHubs.add(hub)
-    groups.set(place.id, toGroup(hub.name, hub.cc, hub))
+    groups.set(place.id, toGroup(hub.name, hub.cc, hub, true))
   }
 
   const leaders: (LngLat & { cc: string | null; group: CityGroup })[] = []
-  for (const place of unsettled) {
+  // Only a place with a city name can start a cluster, so those go first: one
+  // without a name can then join whichever it is near, whatever the order.
+  const named = unsettled.filter((p) => p.cityName)
+  for (const place of [...named, ...unsettled.filter((p) => !p.cityName)]) {
     // 2. Outings from a city you were in. One you never set foot in must not get a
     // stamp because you once passed 60 km from it, so only visited ones count.
     const hub = nearest(
@@ -112,11 +137,11 @@ export function groupPlacesByCity(places: AtlasPlace[]): Map<string, CityGroup> 
       () => REACH_KM,
     )
     if (hub) {
-      groups.set(place.id, toGroup(hub.name, hub.cc, hub))
+      groups.set(place.id, toGroup(hub.name, hub.cc, hub, true))
       continue
     }
 
-    // 3. Whatever is left clusters around its most important place.
+    // 3. Whatever is left clusters around the earliest place in the list.
     const leader = nearest(
       place,
       leaders.filter((l) => l.cc === place.countryCode),
@@ -125,7 +150,7 @@ export function groupPlacesByCity(places: AtlasPlace[]): Map<string, CityGroup> 
     if (leader) {
       groups.set(place.id, leader.group)
     } else if (place.cityName) {
-      const group = toGroup(place.cityName, place.countryCode, place)
+      const group = toGroup(place.cityName, place.countryCode, place, false)
       leaders.push({ lat: place.lat, lng: place.lng, cc: place.countryCode, group })
       groups.set(place.id, group)
     }
@@ -135,15 +160,7 @@ export function groupPlacesByCity(places: AtlasPlace[]): Map<string, CityGroup> 
 
 /** placeId -> its city, for everywhere in the diary you have a visit to. */
 export function visitedCities(index: AtlasIndex): Map<string, CityGroup> {
-  // Most visited first, so that place names a group no known city is near. The
-  // sort is stable, which leaves ties in order of first visit.
-  const visitCount = new Map<string, number>()
-  const visited = new Map<string, AtlasPlace>()
-  for (const { place } of index.chronological) {
-    visitCount.set(place.id, (visitCount.get(place.id) ?? 0) + 1)
-    visited.set(place.id, place)
-  }
-  return groupPlacesByCity(
-    [...visited.values()].sort((a, b) => visitCount.get(b.id)! - visitCount.get(a.id)!),
-  )
+  // In order of first visit. That names a group no known city is near, and unlike
+  // the number of visits it does not change as you add newer entries.
+  return groupPlacesByCity([...new Map(index.chronological.map(({ place }) => [place.id, place])).values()])
 }

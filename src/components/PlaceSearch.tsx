@@ -173,7 +173,7 @@ export default function PlaceSearch({
             enterKeyHint="search"
             placeholder="Search your places, or somewhere new"
             aria-label="Search places"
-            className="min-w-0 flex-1 bg-transparent text-[17px] outline-none placeholder:text-ink-faint"
+            className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-ink-faint"
           />
           {searching && (
             <span className="shrink-0 text-ink-faint">
@@ -238,7 +238,7 @@ export default function PlaceSearch({
                       )}
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-medium">{row.place.name}</span>
-                        <span className="block truncate text-[13px] text-ink-faint">
+                        <span className="block truncate text-sm text-ink-faint">
                           {row.reason}
                           {latest
                             ? ` · ${formatVisitDate(latest.visitedOn, latest.precision)}`
@@ -269,7 +269,7 @@ export default function PlaceSearch({
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{row.hit.name}</span>
-                      <span className="block truncate text-[13px] text-ink-faint">
+                      <span className="block truncate text-sm text-ink-faint">
                         {row.hit.label}
                       </span>
                     </span>
@@ -291,6 +291,6 @@ export default function PlaceSearch({
 
 function GroupHeading({ children }: { children: React.ReactNode }) {
   return (
-    <p className="px-4 pt-3 pb-1 text-[11px] tracking-wide text-ink-faint uppercase">{children}</p>
+    <p className="px-4 pt-3 pb-1 text-[11px] text-ink-faint">{children}</p>
   )
 }

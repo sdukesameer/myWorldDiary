@@ -306,8 +306,8 @@ export default function PassportRoute({
             Countries visited is the one figure a passport is actually about, so
             it gets the hero treatment rather than a tile identical to five
             others. The meter makes "of the world" felt instead of read. */}
-        <section className="rounded-2xl border border-accent/20 bg-gradient-to-br from-accent/10 to-transparent p-5">
-          <p className="text-xs tracking-wide text-accent uppercase">Countries visited</p>
+        <section className="rounded-2xl border border-line-soft bg-slate-veil/60 p-5">
+          <p className="text-xs text-ink-dim">Countries visited</p>
           <p className="mt-1 flex items-baseline gap-2">
             <span className="text-5xl leading-none font-semibold text-accent">
               {stats.countries.length}
@@ -340,7 +340,7 @@ export default function PassportRoute({
         </section>
 
         {stats.totalKm > 1000 && (
-          <p className="-mt-4 px-1 text-[12px] leading-relaxed text-ink-faint">
+          <p className="-mt-4 px-1 text-xs leading-relaxed text-ink-faint">
             That is{' '}
             <span className="text-ink-dim">
               {equatorLaps < 1
@@ -357,7 +357,7 @@ export default function PassportRoute({
             taking a whole line pushed the rest of the passport off the screen.
             Two columns on a phone, four once there is room. */}
         <section>
-          <h2 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Milestones</h2>
+          <h2 className="mb-2 text-sm font-medium text-ink-dim">Milestones</h2>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {stats.busiestYear && stats.years.length > 1 && (
               /* The year page, the same place its bar on the graph leads to. */
@@ -400,7 +400,7 @@ export default function PassportRoute({
 
         {stats.onThisDay.length > 0 && (
           <section className="rounded-2xl border border-gold/20 bg-gold/5 p-4">
-            <h2 className="text-xs tracking-wide text-gold uppercase">On this day</h2>
+            <h2 className="text-sm font-medium text-gold">On this day</h2>
             <ul className="mt-2 space-y-1.5">
               {stats.onThisDay.map((v) => (
                 <li key={v.id} className="text-sm">
@@ -430,7 +430,7 @@ export default function PassportRoute({
             is not an obvious link and the years you want are usually the recent
             ones — so they get a row of their own. */}
         <section>
-          <h2 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Year in review</h2>
+          <h2 className="mb-2 text-sm font-medium text-ink-dim">Year in review</h2>
           <div className="flex flex-wrap gap-2">
             {[...stats.years].reverse().map(({ year, count }) => (
               <Link
@@ -439,7 +439,7 @@ export default function PassportRoute({
                 className="flex items-center gap-2 rounded-xl bg-slate-veil/60 px-3.5 py-2.5 active:bg-slate-veil"
               >
                 <span className="font-medium">{year}</span>
-                <span className="text-[12px] text-ink-faint">{count}</span>
+                <span className="text-xs text-ink-faint">{count}</span>
                 <IconChevronRight size={16} />
               </Link>
             ))}
@@ -448,7 +448,7 @@ export default function PassportRoute({
 
         {stats.wishes.length > 0 && (
           <section>
-            <h2 className="mb-2 flex items-center gap-2 text-xs tracking-wide text-violet uppercase">
+            <h2 className="mb-2 flex items-center gap-2 text-sm font-medium text-violet">
               <IconBookmark size={15} />
               Want to go ({stats.wishes.length})
             </h2>
@@ -482,7 +482,7 @@ export default function PassportRoute({
 
         {stats.continentCounts.size > 0 && (
           <section>
-            <h2 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Continents</h2>
+            <h2 className="mb-2 text-sm font-medium text-ink-dim">Continents</h2>
             {/* Every continent, not only the ones you have been to: the empty
                 ones are the interesting half of this list, and tapping one shows
                 which of its countries are still waiting. */}
@@ -511,10 +511,10 @@ export default function PassportRoute({
             as you travel. */}
         {stats.countryCoverage.length > 0 && (
           <section>
-            <h2 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Coverage</h2>
+            <h2 className="mb-2 text-sm font-medium text-ink-dim">Coverage</h2>
 
             {stats.domestic && (
-              <p className="mb-2 px-1 text-[13px] leading-relaxed text-ink-dim">
+              <p className="mb-2 px-1 text-sm leading-relaxed text-ink-dim">
                 <span className="font-semibold text-ink">
                   {stats.domestic.cityCount}{' '}
                   {stats.domestic.cityCount === 1 ? 'city' : 'cities'}
@@ -536,7 +536,7 @@ export default function PassportRoute({
                   <span className="shrink-0 text-2xl leading-none">{flagEmoji(c.code)}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{c.name}</span>
-                    <span className="block text-[12px] text-ink-faint">
+                    <span className="block text-xs text-ink-faint">
                       {c.cityCount} {c.cityCount === 1 ? 'city' : 'cities'} · {c.places}{' '}
                       {c.places === 1 ? 'place' : 'places'} · {c.visits}{' '}
                       {c.visits === 1 ? 'visit' : 'visits'}
@@ -562,7 +562,7 @@ export default function PassportRoute({
         )}
 
         <section>
-          <h2 className="mb-2 flex items-center gap-2 text-xs tracking-wide text-ink-faint uppercase">
+          <h2 className="mb-2 flex items-center gap-2 text-sm font-medium text-ink-dim">
             <IconFlag size={15} />
             Flags collected
           </h2>
@@ -578,7 +578,7 @@ export default function PassportRoute({
                 <span className="mt-1.5 w-full truncate text-center text-[11px] text-ink-dim">
                   {c.name}
                 </span>
-                <span className="text-[10px] text-ink-faint">
+                <span className="text-[11px] text-ink-faint">
                   {c.firstOn.slice(0, 4)} · {c.visits}
                 </span>
               </button>
@@ -588,13 +588,13 @@ export default function PassportRoute({
 
         {stats.topTags.length > 0 && (
           <section>
-            <h2 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">Most used tags</h2>
+            <h2 className="mb-2 text-sm font-medium text-ink-dim">Most used tags</h2>
             <div className="flex flex-wrap gap-1.5">
               {stats.topTags.map(({ tag, count }) => (
                 <button
                   key={tag}
                   onClick={() => setCoverage({ kind: 'tag', tag })}
-                  className="rounded-full bg-accent/10 px-2.5 py-1 text-[13px] text-accent active:scale-95"
+                  className="rounded-full bg-accent/10 px-2.5 py-1 text-sm text-accent active:scale-95"
                 >
                   {tag} <span className="opacity-60">{count}</span>
                 </button>
@@ -609,7 +609,7 @@ export default function PassportRoute({
             countries it touched. */}
         {trips.length > 0 && (
           <section>
-            <h2 className="mb-2 flex items-center gap-2 text-xs tracking-wide text-ink-faint uppercase">
+            <h2 className="mb-2 flex items-center gap-2 text-sm font-medium text-ink-dim">
               <IconSuitcase size={15} />
               Trips
             </h2>
@@ -626,11 +626,11 @@ export default function PassportRoute({
                       <IconChevronRight size={17} />
                     </span>
                   </p>
-                  <p className="mt-0.5 text-[12px] text-ink-faint">
+                  <p className="mt-0.5 text-xs text-ink-faint">
                     {formatVisitDate(t.firstOn, 'day')}
                     {t.lastOn !== t.firstOn ? ` – ${formatVisitDate(t.lastOn, 'day')}` : ''}
                   </p>
-                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
                     {t.days !== null && (
                       <span>
                         <span className="font-semibold">{t.days}</span>{' '}
@@ -723,9 +723,9 @@ function YearChart({ years }: { years: { year: number; count: number }[] }) {
   return (
     <section>
       <div className="mb-2 flex items-baseline justify-between gap-3">
-        <h2 className="text-xs tracking-wide text-ink-faint uppercase">Visits by year</h2>
+        <h2 className="text-sm font-medium text-ink-dim">Visits by year</h2>
         {/* One readout, always in the same place, so a value never covers a bar. */}
-        <p className="text-[12px] text-ink-dim" aria-live="polite">
+        <p className="text-xs text-ink-dim" aria-live="polite">
           {shown
             ? `${shown.year} · ${shown.count} visit${shown.count === 1 ? '' : 's'} — tap for the year`
             : `peak ${peak.year} · ${peak.count}`}
@@ -764,7 +764,11 @@ function YearChart({ years }: { years: { year: number; count: number }[] }) {
         ))}
       </div>
 
-      <div className="mt-1 flex justify-between px-2 text-[10px] text-ink-faint">
+      {/* As wide as the bars are, which with few years is less than the chart. */}
+      <div
+        className="mt-1 flex justify-between px-2 text-[11px] text-ink-faint"
+        style={{ maxWidth: `calc(${years.length} * 3.5rem + ${(years.length - 1) * 3}px + 1rem)` }}
+      >
         <span>{years[0]!.year}</span>
         <span>{years[years.length - 1]!.year}</span>
       </div>
@@ -815,7 +819,7 @@ function Milestone({
       to={to ?? `/?place=${placeId}`}
       className="flex h-full flex-col items-center rounded-xl bg-slate-veil/60 p-3 text-center active:bg-slate-veil"
     >
-      <span className="text-[10px] leading-tight tracking-wide text-ink-faint uppercase">
+      <span className="text-[11px] leading-tight text-ink-faint">
         {label}
       </span>
       <span

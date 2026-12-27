@@ -173,9 +173,9 @@ export default function PassportPages({ index }: PassportPagesProps) {
   return (
     <section>
       <div className="mb-2 flex items-baseline justify-between gap-3">
-        <h2 className="text-xs tracking-wide text-ink-faint uppercase">Page by page</h2>
+        <h2 className="text-sm font-medium text-ink-dim">Page by page</h2>
         {pages.length > 0 && (
-          <p className="text-[12px] text-ink-faint">
+          <p className="text-xs text-ink-faint">
             {Math.min(at + 1, pages.length)} of {pages.length}
           </p>
         )}
@@ -211,7 +211,7 @@ export default function PassportPages({ index }: PassportPagesProps) {
               key={b.key}
               onClick={() => setBucket(b.key)}
               aria-pressed={bucket === b.key}
-              className={`shrink-0 rounded-full px-3 py-1.5 text-[13px] whitespace-nowrap transition-colors ${
+              className={`shrink-0 rounded-full px-3 py-1.5 text-sm whitespace-nowrap transition-colors ${
                 bucket === b.key
                   ? 'bg-accent text-void'
                   : 'bg-slate-veil/60 text-ink-dim active:bg-slate-veil'
@@ -297,7 +297,7 @@ function PassportPage({
              surface — the scrims above and below are white-on-dark by necessity
              (they have to work over an unknown photograph), so a pale light-mode
              fallback left the date and the place name invisible. */
-          <div className="grid h-full w-full place-items-center bg-gradient-to-br from-[#1e3a5f] to-[#0b1020]">
+          <div className="grid h-full w-full place-items-center bg-[#16233f]">
             <span className="text-7xl opacity-80">{flagEmoji(place.countryCode)}</span>
             {resolving && (
               <span className="absolute bottom-1/3 text-white/60">
@@ -314,14 +314,14 @@ function PassportPage({
               <p className="text-3xl leading-none font-semibold text-white">
                 {visit.precision === 'year' ? year : Number(day)}
               </p>
-              <p className="mt-0.5 text-[13px] text-white/75">
+              <p className="mt-0.5 text-sm text-white/75">
                 {visit.precision === 'year'
                   ? 'sometime that year'
                   : `${MONTHS[Number(month) - 1] ?? month}${visit.precision === 'day' ? '' : ''} ${year}`}
               </p>
             </div>
             {tripTitle && (
-              <p className="flex max-w-[55%] items-center gap-1.5 rounded-full bg-black/40 px-2.5 py-1 text-[12px] text-white/90 backdrop-blur">
+              <p className="flex max-w-[55%] items-center gap-1.5 rounded-full bg-black/40 px-2.5 py-1 text-xs text-white/90 backdrop-blur">
                 <IconSuitcase size={14} />
                 <span className="truncate">{tripTitle}</span>
               </p>
@@ -349,7 +349,7 @@ function PassportPage({
             {place.name}
           </Link>
 
-          <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-white/80">
+          <p className="mt-0.5 flex items-center gap-1.5 text-sm text-white/80">
             <IconPin size={14} />
             <span className="truncate">
               {[place.cityName, place.countryName].filter(Boolean).join(', ') || 'Somewhere'}
@@ -359,7 +359,7 @@ function PassportPage({
 
           {visit.title && <p className="mt-1.5 text-sm text-white/90">{visit.title}</p>}
           {visit.notes && (
-            <p className="mt-1 line-clamp-3 text-[13px] leading-relaxed text-white/70">
+            <p className="mt-1 line-clamp-3 text-sm leading-relaxed text-white/70">
               {visit.notes}
             </p>
           )}
@@ -401,7 +401,7 @@ function PassportPage({
 
       {/* A multi-day stay's full range lives below the photo rather than in the
           scrim, where the second date would have crowded the big day number. */}
-      <p className="px-4 py-2.5 text-[12px] text-ink-faint">
+      <p className="px-4 py-2.5 text-xs text-ink-faint">
         {visit.endedOn && visit.endedOn !== visit.visitedOn
           ? formatVisitRange(visit)
           : formatVisitDate(visit.visitedOn, visit.precision)}

@@ -79,7 +79,7 @@ export default function PasscodeGate({
   }
 
   return (
-    <main className="aurora relative grid min-h-dvh place-items-center overflow-hidden bg-void px-6 pt-safe pb-safe">
+    <main className="relative grid min-h-dvh place-items-center overflow-hidden bg-void px-6 pt-safe pb-safe">
       {/* A slow-turning wireframe globe behind the form: the app's subject, drawn
           in pure CSS/SVG so the gate costs no map download. */}
       <svg
@@ -105,14 +105,12 @@ export default function PasscodeGate({
 
       <div className="w-full max-w-xs text-center">
         <div className="mb-6 grid place-items-center">
-          <span className="animate-float drop-shadow-[0_12px_30px_rgba(124,108,246,0.45)]">
-            <LogoMark size={76} />
-          </span>
+          <LogoMark size={76} />
         </div>
-        <h1 className="font-display text-3xl font-semibold tracking-tight">
-          My World <span className="text-gradient">Diary</span>
+        <h1 className="font-display text-3xl font-semibold">
+          My World Diary
         </h1>
-        <p className="mt-2 text-sm text-ink-dim">Every place I have ever been.</p>
+        <p className="mt-2 text-sm text-ink-dim">Every place I have ever been</p>
 
         <form onSubmit={submit} className="mt-8 space-y-3">
           <input

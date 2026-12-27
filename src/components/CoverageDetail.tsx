@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { AtlasIndex } from '@/lib/atlas'
 import { formatVisitDate } from '@/lib/atlas'
@@ -6,7 +7,7 @@ import { codesIn, countryName } from '@/lib/continents'
 import type { Continent } from '@/lib/continents'
 import { visitedCities } from '@/lib/cityGroups'
 import { flagEmoji, haversineKm } from '@/lib/geo'
-import { IconPin, IconX } from '@/components/icons'
+import { IconGlobe, IconPin, IconSuitcase, IconTag, IconX } from '@/components/icons'
 
 /** What the sheet is describing. */
 export type CoverageTarget =
@@ -68,14 +69,14 @@ export default function CoverageDetail({
           >
             <IconX size={22} />
           </button>
-          <span className="shrink-0 text-2xl leading-none">{data.emblem}</span>
+          <span className="shrink-0 text-2xl leading-none text-ink-dim">{data.emblem}</span>
           <h2 className="min-w-0 flex-1 truncate font-semibold">{data.title}</h2>
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-safe">
           {/* --- the headline meter --- */}
-          <section className="rounded-2xl border border-accent/20 bg-gradient-to-br from-accent/10 to-transparent p-4">
-            <p className="text-xs tracking-wide text-accent uppercase">{data.meterLabel}</p>
+          <section className="rounded-2xl border border-line-soft bg-slate-veil/60 p-4">
+            <p className="text-xs text-ink-dim">{data.meterLabel}</p>
             <p className="mt-1 flex items-baseline gap-2">
               <span className="text-4xl leading-none font-semibold text-accent">
                 {data.meterValue}
@@ -111,7 +112,7 @@ export default function CoverageDetail({
           {/* --- cities, as tiles --- */}
           {data.cities.length > 0 && (
             <section className="mt-6">
-              <h3 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">
+              <h3 className="mb-2 text-sm font-medium text-ink-dim">
                 {data.tileHeading}
               </h3>
               <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
@@ -147,7 +148,7 @@ export default function CoverageDetail({
                           {city.placeCount > 1 && `${city.placeCount} places · `}
                           {city.visitCount} {city.visitCount === 1 ? 'visit' : 'visits'}
                         </p>
-                        <p className="text-[10px] text-ink-faint">
+                        <p className="text-[11px] text-ink-faint">
                           {data.tileDateLabel === 'exact'
                             ? formatVisitDate(city.firstOn, 'day')
                             : `since ${city.firstOn.slice(0, 4)}`}
@@ -163,7 +164,7 @@ export default function CoverageDetail({
           {/* --- the rest of the continent --- */}
           {data.countries.length > 0 && (
             <section className="mt-6">
-              <h3 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">
+              <h3 className="mb-2 text-sm font-medium text-ink-dim">
                 Every country here
               </h3>
               <ul className="space-y-1.5">
@@ -210,7 +211,7 @@ interface CountRow {
 
 interface Shaped {
   title: string
-  emblem: string
+  emblem: ReactNode
   /** Labels the tile grid — "35 cities" reads wrong for a trip or a tag. */
   tileHeading: string
   /** 'exact' prints each tile's own date; 'since' prints just its year. */
@@ -378,7 +379,7 @@ function tripData(index: AtlasIndex, tripId: string): Shaped {
 
   return {
     title: trip?.title ?? 'That trip',
-    emblem: '🧳',
+    emblem: <IconSuitcase size={22} />,
     tileHeading: `${stops.length} ${stops.length === 1 ? 'stop' : 'stops'}, in the order you made them`,
     tileDateLabel: 'exact',
     meterLabel: 'Share of your diary',
@@ -443,7 +444,7 @@ function tagData(index: AtlasIndex, tag: string): Shaped {
 
   return {
     title: `#${tag}`,
-    emblem: '🏷️',
+    emblem: <IconTag size={22} />,
     tileHeading: `${places.length} ${places.length === 1 ? 'place' : 'places'} tagged #${tag}`,
     meterLabel: 'Share of your diary',
     meterValue: `${percent.toFixed(percent < 10 ? 1 : 0)}%`,
@@ -504,7 +505,7 @@ function continentData(index: AtlasIndex, continent: Continent): Shaped {
 
   return {
     title: continent,
-    emblem: '🌍',
+    emblem: <IconGlobe size={22} />,
     tileHeading: '',
     meterLabel: 'Countries visited here',
     meterValue: String(visited.length),

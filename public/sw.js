@@ -18,7 +18,7 @@
 // Bumped whenever SHELL_ASSETS changes: the activate handler deletes every
 // cache whose name does not end in the current version, which is what evicts a
 // previous build's shell instead of leaving it to shadow the new one.
-const VERSION = 'v4'
+const VERSION = 'v5'
 const SHELL_CACHE = `mwd-shell-${VERSION}`
 const DATA_CACHE = `mwd-data-${VERSION}`
 
@@ -102,9 +102,13 @@ self.addEventListener('push', (event) => {
 
 /** Counts a notification, unless the app is on screen as it arrives. */
 async function markUnread(tag) {
-  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-  if (windows.some((w) => w.visibilityState === 'visible')) return
+  if (await onScreen()) return
   await updateUnread((tags) => tags.add(tag))
+}
+
+async function onScreen() {
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+  return windows.some((w) => w.visibilityState === 'visible')
 }
 
 let unreadQueue = Promise.resolve()
@@ -127,6 +131,12 @@ function updateUnread(change) {
       await cache.put(UNREAD_ENTRY, new Response(JSON.stringify([...tags])))
       if (tags.size) await self.navigator.setAppBadge?.(tags.size)
       else await self.navigator.clearAppBadge?.()
+      // The app may have been opened, and have cleared all this, while the lines
+      // above were writing it back. Nothing is unread while you are looking at it.
+      if (tags.size && (await onScreen())) {
+        await caches.delete(UNREAD_CACHE)
+        await self.navigator.clearAppBadge?.()
+      }
     })
     // The number is a nicety: it must never stop a notification from working.
     .catch(() => {})

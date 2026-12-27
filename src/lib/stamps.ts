@@ -14,7 +14,7 @@
  */
 import type { AtlasPlace } from '@shared/types'
 import type { AtlasIndex } from './atlas'
-import { visitedCities } from './cityGroups'
+import { knownCityAt, visitedCities } from './cityGroups'
 import type { CityGroup } from './cityGroups'
 import { haversineKm } from './geo'
 import { continentOf } from './continents'
@@ -92,29 +92,31 @@ export function stampSpec(subject: StampSubject): StampSpec {
 
 /* ------------------------------------------------------------------------ */
 
-/** How near your home pin a visited place has to be to count as your home city. */
+/** How near your home pin a place has to be to be home, away from any known city. */
 const HOME_KM = 30
 
 /**
- * The city your home pin is in, if you have set one and have been anywhere there.
+ * The city your home pin is in, if you have set one.
  *
  * Only a pin you marked as home counts. The app can also guess a home from where
- * you have most entries, but a wrong guess here would hide a real trip.
+ * you have most entries, but a wrong guess here would hide a real trip. For the
+ * same reason a city across the border, or a big one near a home outside it, is
+ * somewhere you travel to and keeps its stamp.
  */
 function homeCityKey(index: AtlasIndex, cityOf: Map<string, CityGroup>): string | null {
   const home = index.payload.pins.find((p) => p.isHome)
   if (!home) return null
-  let key: string | null = null
-  let closest = HOME_KM
-  for (const [placeId, group] of cityOf) {
-    const place = index.placesById.get(placeId)
-    const km = place ? haversineKm(home, place) : Infinity
-    if (km <= closest) {
-      closest = km
-      key = group.key
-    }
-  }
-  return key
+
+  const near = [...cityOf]
+    .map(([placeId, group]) => ({ group, km: haversineKm(home, index.placesById.get(placeId)!) }))
+    .filter(({ km }) => km <= HOME_KM)
+    .sort((a, b) => a.km - b.km)
+  // A pin can lack a country; then the nearest place you have been says which.
+  const countryCode = home.countryCode ?? near[0]?.group.countryCode ?? null
+
+  const city = knownCityAt({ lat: home.lat, lng: home.lng, countryCode })
+  if (city) return city.key
+  return near.find(({ group }) => !group.known && group.countryCode === countryCode)?.group.key ?? null
 }
 
 /**

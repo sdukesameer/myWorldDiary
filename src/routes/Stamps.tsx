@@ -134,7 +134,7 @@ export default function StampsRoute({ onLocked }: StampsProps) {
                 role="tab"
                 aria-selected={kind === k}
                 onClick={() => setKind(k)}
-                className={`rounded-full px-4 py-1.5 text-sm font-medium capitalize transition ${
+                className={`rounded-full px-4 py-1.5 text-sm font-medium capitalize transition-colors ${
                   kind === k ? 'bg-accent text-void' : 'text-ink-dim'
                 }`}
               >
@@ -162,17 +162,16 @@ export default function StampsRoute({ onLocked }: StampsProps) {
               className="grid grid-cols-2 gap-1 rounded-3xl p-3 shadow-[inset_0_0_60px_rgba(90,67,32,0.18)] sm:grid-cols-3 md:grid-cols-4 md:p-5"
               style={{ background: PAPER }}
             >
-              {specs.map((spec, i) => (
+              {specs.map((spec) => (
                 <button
                   key={spec.subject.key}
                   onClick={() => setOpen(spec)}
-                  className="animate-rise group flex flex-col items-center rounded-2xl p-1 outline-offset-2 transition hover:bg-black/[0.04] focus-visible:outline-2 focus-visible:outline-[#1d4a9c]"
-                  style={{ animationDelay: `${Math.min(i, 20) * 30}ms` }}
+                  className="group flex flex-col items-center rounded-2xl p-1 outline-offset-2 transition-colors hover:bg-black/[0.04] focus-visible:outline-2 focus-visible:outline-[#1d4a9c]"
                 >
                   <img
                     src={images.get(spec.subject.key)}
                     alt={`${spec.subject.name} stamp, ${picked ? 'visited' : 'first visited'} ${formatVisitDate(spec.subject.firstOn, spec.subject.firstPrecision)}`}
-                    className="aspect-square w-full transition-transform group-hover:scale-[1.04] group-active:scale-95"
+                    className="aspect-square w-full transition-transform group-active:scale-[0.98]"
                     loading="lazy"
                     draggable={false}
                   />
@@ -242,7 +241,7 @@ function YearRibbon({
             // Brings a half-hidden year fully in, and its neighbour into reach.
             e.currentTarget.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' })
           }}
-          className={`grid h-14 w-14 shrink-0 place-items-center rounded-full border text-sm font-semibold tabular-nums transition active:scale-95 ${
+          className={`grid h-14 w-14 shrink-0 place-items-center rounded-full border text-sm font-semibold tabular-nums transition-[background-color,color,transform] active:scale-95 ${
             value === year ? 'border-accent bg-accent text-void' : 'border-line bg-raise text-ink-dim'
           }`}
         >

@@ -70,6 +70,17 @@ describe('groupPlacesByCity', () => {
     expect(names([place('Leh', 'IN', 34.16, 77.58), place('Shey', 'IN', 34.07, 77.63)])).toEqual(['Leh', 'Leh'])
   })
 
+  it('files a suburb under its city even if you never saw the city itself', () => {
+    expect(names([place('Gurugram', 'IN', 28.42, 77.04)])).toEqual(['Delhi'])
+    expect(names([place('Sharjah', 'AE', 25.35, 55.42)])).toEqual(['Dubai'])
+  })
+
+  it('groups a place with no city name whether it comes first or last', () => {
+    const [leh, monastery] = [place('Leh', 'IN', 34.15, 77.58), place(null, 'IN', 34.1, 77.63)]
+    expect(names([monastery, leh])).toEqual(['Leh', 'Leh'])
+    expect(names([leh, monastery])).toEqual(['Leh', 'Leh'])
+  })
+
   it('does not cross borders, and ignores whole countries', () => {
     expect(names([place('Singapore', 'SG', 1.29, 103.85), place('Johor Bahru', 'MY', 1.49, 103.74)])).toEqual([
       'Singapore',

@@ -1,4 +1,5 @@
-import type { CircleLayerSpecification, LineLayerSpecification, SymbolLayerSpecification } from 'maplibre-gl'
+import type { CircleLayerSpecification, LineLayerSpecification, Map as MapLibreMap, SymbolLayerSpecification } from 'maplibre-gl'
+import type { GlobeTier } from './atlas'
 
 /**
  * The three zoom tiers.
@@ -591,9 +592,9 @@ export function legEndLayers(theme: MapTheme): [CircleLayerSpecification, Symbol
         'text-line-height': 1.2,
         'text-padding': 4,
         // The whole point is that both ends are readable at once, even if they
-        // collide with a basemap label.
+        // collide with a basemap label. They still claim their space, so the dot
+        // underneath does not print the same name through them.
         'text-allow-overlap': true,
-        'text-ignore-placement': true,
       },
       paint: {
         'text-color': C.labelInk,
@@ -709,4 +710,37 @@ export function arcLayers(
       },
     },
   ]
+}
+
+/**
+ * Draws one tier at every zoom, or hands the choice back to the zoom.
+ *
+ * By opacity rather than `visibility`: MapLibre leaves a hidden layer out of the tile
+ * index that taps are looked up in, and tiles already loaded can keep that gap after
+ * the layer is shown again, giving dots you can see but not open.
+ *
+ * Has to run again after a theme swap, which discards the layers.
+ */
+export function applyTier(
+  map: Pick<MapLibreMap, 'getLayer' | 'moveLayer' | 'setPaintProperty'>,
+  tier: GlobeTier | null,
+  theme: MapTheme,
+) {
+  const tiers = { countries: countryLayers(theme), cities: cityLayers(theme), spots: spotLayers(theme) }
+  for (const [name, specs] of Object.entries(tiers)) {
+    for (const spec of specs) {
+      if (!map.getLayer(spec.id)) continue
+      // The topmost label wins a collision, even against one too faded to see. With
+      // one tier on show its names are the point, so they go above everything.
+      // Otherwise they return to their place, which is below your wishes and pins.
+      if (spec.type === 'symbol') map.moveLayer(spec.id, tier === name ? undefined : LAYERS.wishLabel)
+      for (const [property, value] of Object.entries(spec.paint ?? {})) {
+        if (!property.endsWith('opacity')) continue
+        const opacity = tier === null ? value : tier === name ? peakOpacity(value) : 0
+        map.setPaintProperty(spec.id, property as never, opacity as never)
+      }
+    }
+  }
+  // Above even those: a tapped line's ends name the same dots, and say which way.
+  if (map.getLayer(LAYERS.legEndLabel)) map.moveLayer(LAYERS.legEndLabel)
 }

@@ -179,7 +179,7 @@ export default function TimelineScrubber({
             }}
           />
 
-          <div className="flex justify-between text-[10px] text-ink-faint">
+          <div className="flex justify-between text-[11px] text-ink-faint">
             <span>{year ? 'Jan' : first}</span>
             <span>{year ? 'Dec' : last}</span>
           </div>

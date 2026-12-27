@@ -155,7 +155,7 @@ export default function YearReviewRoute({
 
         {review.newCountries.length > 0 && (
           <section className="rounded-2xl border border-accent/20 bg-accent/5 p-4">
-            <h2 className="flex items-center gap-2 text-xs tracking-wide text-accent uppercase">
+            <h2 className="flex items-center gap-2 text-sm font-medium text-accent">
               <IconFlag size={15} />
               First time in
             </h2>
@@ -171,7 +171,7 @@ export default function YearReviewRoute({
               ))}
             </div>
             {review.newContinents.length > 0 && (
-              <p className="mt-2.5 text-[13px] text-ink-dim">
+              <p className="mt-2.5 text-sm text-ink-dim">
                 A new continent, too: {review.newContinents.join(', ')}.
               </p>
             )}
@@ -190,7 +190,7 @@ export default function YearReviewRoute({
 
           {review.longestHop && (
             <Card label="Longest journey">
-              <p className="text-[15px] leading-snug font-semibold">
+              <p className="text-base leading-snug font-semibold">
                 {review.longestHop.from} → {review.longestHop.to}
               </p>
               <p className="text-sm text-ink-faint">{formatKm(review.longestHop.km)}</p>
@@ -201,7 +201,7 @@ export default function YearReviewRoute({
             <Card label="Your highest rated">
               <Link
                 to={`/?place=${review.best.place.id}`}
-                className="text-[15px] leading-snug font-semibold underline-offset-2 hover:underline"
+                className="text-base leading-snug font-semibold underline-offset-2 hover:underline"
               >
                 {review.best.place.name}
               </Link>
@@ -220,7 +220,7 @@ export default function YearReviewRoute({
             <Card label={`Farthest from ${review.homeName}`}>
               <Link
                 to={`/?place=${review.farthest.place.id}`}
-                className="text-[15px] leading-snug font-semibold underline-offset-2 hover:underline"
+                className="text-base leading-snug font-semibold underline-offset-2 hover:underline"
               >
                 {review.farthest.place.name}
               </Link>
@@ -231,7 +231,7 @@ export default function YearReviewRoute({
 
         {review.trips.length > 0 && (
           <section>
-            <h2 className="mb-2 flex items-center gap-2 text-xs tracking-wide text-ink-faint uppercase">
+            <h2 className="mb-2 flex items-center gap-2 text-sm font-medium text-ink-dim">
               <IconSuitcase size={15} />
               Trips that year
             </h2>
@@ -247,14 +247,14 @@ export default function YearReviewRoute({
 
         {review.topTags.length > 0 && (
           <section>
-            <h2 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">
+            <h2 className="mb-2 text-sm font-medium text-ink-dim">
               What the year was about
             </h2>
             <div className="flex flex-wrap gap-1.5">
               {review.topTags.map(({ tag, count }) => (
                 <span
                   key={tag}
-                  className="rounded-full bg-accent/10 px-2.5 py-1 text-[13px] text-accent"
+                  className="rounded-full bg-accent/10 px-2.5 py-1 text-sm text-accent"
                 >
                   {tag} <span className="opacity-60">{count}</span>
                 </span>
@@ -264,7 +264,7 @@ export default function YearReviewRoute({
         )}
 
         <section>
-          <h2 className="mb-2 text-xs tracking-wide text-ink-faint uppercase">
+          <h2 className="mb-2 text-sm font-medium text-ink-dim">
             Everywhere, in order
           </h2>
           <ol className="space-y-1">
@@ -274,7 +274,7 @@ export default function YearReviewRoute({
                   to={`/?place=${visit.place.id}`}
                   className="flex items-baseline gap-3 rounded-lg px-3 py-2 active:bg-raise"
                 >
-                  <span className="w-24 shrink-0 text-[12px] text-ink-faint">
+                  <span className="w-24 shrink-0 text-xs text-ink-faint">
                     {formatVisitDate(visit.visitedOn, visit.precision)}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-sm">
@@ -462,7 +462,7 @@ function Tile({ value, label }: { value: string; label: string }) {
 function Card({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="rounded-2xl bg-slate-veil/60 p-4">
-      <p className="mb-1 text-[11px] tracking-wide text-ink-faint uppercase">{label}</p>
+      <p className="mb-1 text-[11px] text-ink-faint">{label}</p>
       {children}
     </div>
   )
