@@ -577,21 +577,27 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
               setHomeSignal((n) => n + 1)
             }}
             title="Back to the whole globe"
-            className="glass pointer-events-auto min-w-0 rounded-2xl px-4 py-2 text-center active:scale-[0.98]"
+            className="glass pointer-events-auto min-w-0 rounded-2xl px-2 py-2 text-center active:scale-[0.98] min-[360px]:px-4"
           >
             <h1 className="font-display truncate text-base leading-tight font-semibold">
               My World Diary
             </h1>
-            {/* Outside in, the same order the globe itself resolves. Split across
-                two deliberate lines rather than left to wrap mid-pair. */}
+            {/* Outside in, the same order the globe itself resolves. Only breaks
+                between pairs, so a number never parts from its word. */}
             <p className="mt-0.5 text-[11px] leading-tight text-ink-faint tabular-nums">
-              <span className="block whitespace-nowrap">
-                <b className="font-semibold text-ink-dim">{counts.countries}</b>{' '}
-                {counts.countries === 1 ? 'country' : 'countries'} ·{' '}
-                <b className="font-semibold text-ink-dim">{counts.cities}</b>{' '}
-                {counts.cities === 1 ? 'city' : 'cities'} ·{' '}
-                <b className="font-semibold text-ink-dim">{counts.places}</b>{' '}
-                {counts.places === 1 ? 'place' : 'places'}
+              <span className="block">
+                <span className="whitespace-nowrap">
+                  <b className="font-semibold text-ink-dim">{counts.countries}</b>{' '}
+                  {counts.countries === 1 ? 'country' : 'countries'} ·
+                </span>{' '}
+                <span className="whitespace-nowrap">
+                  <b className="font-semibold text-ink-dim">{counts.cities}</b>{' '}
+                  {counts.cities === 1 ? 'city' : 'cities'} ·
+                </span>{' '}
+                <span className="whitespace-nowrap">
+                  <b className="font-semibold text-ink-dim">{counts.places}</b>{' '}
+                  {counts.places === 1 ? 'place' : 'places'}
+                </span>
               </span>
               {(index.payload.wishes.length > 0 || tag || year || cityName) && (
                 <span className="block truncate">

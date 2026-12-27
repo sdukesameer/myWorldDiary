@@ -291,7 +291,7 @@ export default function ImportReview({ onClose, onImported }: ImportReviewProps)
                 disabled={!selected || stage === 'importing'}
                 className="tap-target w-full rounded-xl bg-accent py-3.5 font-medium text-void disabled:opacity-40"
               >
-                {stage === 'importing' ? 'Importing…' : `Import ${selected} entries`}
+                {stage === 'importing' ? 'Importing…' : `Import ${selected} ${selected === 1 ? 'entry' : 'entries'}`}
               </button>
             </div>
           )}

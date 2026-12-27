@@ -270,7 +270,7 @@ function Hero({
         <HeroStat value={stats.countries} label={stats.countries === 1 ? 'country' : 'countries'} />
         <HeroStat value={stats.cities} label={stats.cities === 1 ? 'city' : 'cities'} />
         <HeroStat value={stats.places} label={stats.places === 1 ? 'place' : 'places'} />
-        <HeroStat value={Math.round(km)} label="km travelled" format={(n) => formatKm(n).replace(/\s?km$/, '')} />
+        <HeroStat value={Math.round(km)} label="km travelled" format={(n) => (n ? formatKm(n).replace(/\s?km$/, '') : '0')} />
       </dl>
 
       <div className="mt-5">
@@ -388,7 +388,7 @@ function SectionTitle({
         {hint && <span className="text-sm text-ink-faint">· {hint}</span>}
       </h2>
       {link && (
-        <Link to={link.to} className="flex items-center text-sm font-medium text-accent">
+        <Link to={link.to} className="-my-3 flex items-center py-3 text-sm font-medium text-accent">
           {link.label}
           <IconChevronRight size={16} />
         </Link>
@@ -447,15 +447,17 @@ function resolvePhoto(placeId: string): Promise<string | null> {
 
 function usePlacePhoto(place: AtlasPlace, enabled: boolean): string | null {
   const [found, setFound] = useState<{ placeId: string; url: string } | null>(null)
+  // The cache above may still hold the photo you have since removed.
+  const removed = place.photoSource === 'none'
   useEffect(() => {
-    if (place.photoUrl || !enabled) return
+    if (place.photoUrl || removed || !enabled) return
     let live = true
     void resolvePhoto(place.id).then((url) => live && url && setFound({ placeId: place.id, url }))
     return () => {
       live = false
     }
-  }, [place.id, place.photoUrl, enabled])
-  return place.photoUrl || (found?.placeId === place.id ? found.url : null)
+  }, [place.id, place.photoUrl, removed, enabled])
+  return place.photoUrl || (!removed && found?.placeId === place.id ? found.url : null)
 }
 
 function Photo({ place, editable, className = '' }: { place: AtlasPlace; editable: boolean; className?: string }) {
@@ -685,12 +687,12 @@ function MemoryCard({
           {formatVisitRange(visit)}
         </span>
         {visit.rating ? (
-          <span className="absolute top-3 right-3 flex items-center gap-0.5 rounded-full bg-black/45 px-2 py-1 text-[11px] font-semibold text-gold backdrop-blur">
+          <span className="absolute top-3 right-3 flex items-center gap-0.5 rounded-full bg-black/45 px-2 py-1 text-[11px] font-semibold text-white backdrop-blur">
             <IconStar size={12} filled /> {visit.rating}
           </span>
         ) : null}
       </div>
-      <div className="flex flex-1 flex-col p-4">
+      <div className="flex flex-1 flex-col p-4 wrap-anywhere">
         <p className="flex items-center gap-1.5 text-xs text-ink-faint">
           <span>{flagEmoji(visit.place.countryCode)}</span>
           <span className="truncate">{where || '—'}</span>

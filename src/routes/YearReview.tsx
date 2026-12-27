@@ -148,9 +148,9 @@ export default function YearReviewRoute({
 
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Tile value={String(review.visits.length)} label={review.visits.length === 1 ? 'entry' : 'entries'} />
-          <Tile value={String(review.placeCount)} label="places" />
-          <Tile value={String(review.countryCodes.length)} label="countries" />
-          <Tile value={formatKm(review.km)} label="travelled" />
+          <Tile value={String(review.placeCount)} label={review.placeCount === 1 ? 'place' : 'places'} />
+          <Tile value={String(review.countryCodes.length)} label={review.countryCodes.length === 1 ? 'country' : 'countries'} />
+          <Tile value={review.km ? formatKm(review.km) : '0 km'} label="travelled" />
         </section>
 
         {review.newCountries.length > 0 && (
@@ -326,7 +326,7 @@ function YearMap({ visits, theme }: { visits: VisitWithPlace[]; theme: MapTheme 
       // Asymmetric on purpose: every marker carries a name and a date *below* it,
       // so the bottom needs more room than the top or the last stop's date is
       // sliced off by the frame.
-      fitBoundsOptions: { padding: { top: 44, right: 44, bottom: 64, left: 44 }, animate: false },
+      fitBoundsOptions: { padding: { top: 44, right: 64, bottom: 64, left: 64 }, animate: false },
       // Mercator, not globe: this is a flat panel in a document, and a sphere in a
       // 640x300 box shows less of the journey than the projection it was drawn for.
       attributionControl: { compact: true },
@@ -373,11 +373,11 @@ function YearMap({ visits, theme }: { visits: VisitWithPlace[]; theme: MapTheme 
         ref={containerRef}
         className="h-64 w-full sm:h-80"
         role="img"
-        aria-label={`The year's journeys between ${visits.length} places`}
+        aria-label={`The year's journeys between ${visits.length} stops`}
       />
       <figcaption className="flex items-center gap-1.5 px-4 py-2 text-[11px] text-ink-faint">
         <IconPin size={13} />
-        {visits.length} stops, in the order you made them
+        {visits.length === 1 ? '1 stop' : `${visits.length} stops, in the order you made them`}
       </figcaption>
     </figure>
   )
@@ -452,8 +452,8 @@ function yearGeo(visits: VisitWithPlace[]) {
 
 function Tile({ value, label }: { value: string; label: string }) {
   return (
-    <div className="rounded-2xl bg-slate-veil/60 p-4 text-center">
-      <p className="text-2xl font-semibold">{value}</p>
+    <div className="rounded-2xl bg-slate-veil/60 px-2 py-4 text-center">
+      <p className="text-lg font-semibold whitespace-nowrap tabular-nums min-[360px]:text-2xl">{value}</p>
       <p className="text-xs text-ink-faint">{label}</p>
     </div>
   )

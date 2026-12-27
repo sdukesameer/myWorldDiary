@@ -198,7 +198,8 @@ export default function Settings({ index, onChanged, onImportCsv }: SettingsProp
               </div>
               <p className="px-1 text-[11px] leading-relaxed text-ink-faint">
                 Your travel history is yours. The JSON backup restores everything including
-                your wishlist; the GeoJSON opens in any mapping tool.
+                your wishlist. A photo you uploaded comes back only while its place is still in the
+                diary. The GeoJSON opens in any mapping tool.
               </p>
 
               <div className="mt-3 space-y-1.5 rounded-xl border border-rose/20 p-3">

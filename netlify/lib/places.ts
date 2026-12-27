@@ -1,7 +1,8 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, notInArray } from 'drizzle-orm'
 import type { Db } from './db.ts'
 import { schema } from './db.ts'
 import { newId, roundCoord } from './ids.ts'
+import { deleteUnusedUploads } from './photoStore.ts'
 import type { PlaceKind } from '../../shared/types.ts'
 
 export interface PlaceInput {
@@ -15,6 +16,27 @@ export interface PlaceInput {
   cityName?: string | null
   osmId?: string | null
   photoUrl?: string | null
+  photoAuto?: boolean
+}
+
+type SavedPhoto = Pick<typeof schema.places.$inferSelect, 'photoUrl' | 'photoSource'>
+
+/**
+ * The photo fields to write for this input, or null to leave the row's photo alone.
+ *
+ * An automatic photo only ever fills a gap. The form sends one with every save, and
+ * letting it win would swap out, and so delete, the photo you uploaded.
+ */
+function photoChange(input: PlaceInput, saved?: SavedPhoto) {
+  if (!input.photoUrl || input.photoUrl === saved?.photoUrl) return null
+  if (input.photoAuto && (saved?.photoUrl || saved?.photoSource === 'none')) return null
+  const found = input.photoUrl.startsWith('https://tile.openstreetmap.org/') ? 'staticmap' : 'wikimedia'
+  return {
+    photoUrl: input.photoUrl,
+    photoSource: input.photoAuto ? (found as 'staticmap' | 'wikimedia') : ('manual' as const),
+    photoAttribution: null,
+    photoFetchedAt: Math.floor(Date.now() / 1000),
+  }
 }
 
 /**
@@ -30,23 +52,28 @@ export interface PlaceInput {
 export async function upsertPlace(db: Db, input: PlaceInput): Promise<string> {
   if (input.id) {
     const [existing] = await db
-      .select({ id: schema.places.id, name: schema.places.name, photoUrl: schema.places.photoUrl })
+      .select({
+        id: schema.places.id,
+        name: schema.places.name,
+        photoUrl: schema.places.photoUrl,
+        photoSource: schema.places.photoSource,
+      })
       .from(schema.places)
       .where(eq(schema.places.id, input.id))
       .limit(1)
     if (existing) {
       // The entry form lets you rename a place and change its photo link.
-      const newPhoto = input.photoUrl && input.photoUrl !== existing.photoUrl ? input.photoUrl : null
+      const newPhoto = photoChange(input, existing)
       if (newPhoto || input.name !== existing.name) {
-        const now = Math.floor(Date.now() / 1000)
         await db
           .update(schema.places)
           .set({
             name: input.name,
-            updatedAt: now,
-            ...(newPhoto && { photoUrl: newPhoto, photoSource: 'manual' as const, photoAttribution: null, photoFetchedAt: now }),
+            updatedAt: Math.floor(Date.now() / 1000),
+            ...newPhoto,
           })
           .where(eq(schema.places.id, existing.id))
+        if (newPhoto) await deleteUnusedUploads(db, [existing.photoUrl])
       }
       return existing.id
     }
@@ -59,7 +86,7 @@ export async function upsertPlace(db: Db, input: PlaceInput): Promise<string> {
   const lng = roundCoord(input.lng)
 
   const [match] = await db
-    .select({ id: schema.places.id })
+    .select({ id: schema.places.id, photoUrl: schema.places.photoUrl, photoSource: schema.places.photoSource })
     .from(schema.places)
     .where(
       and(
@@ -72,16 +99,13 @@ export async function upsertPlace(db: Db, input: PlaceInput): Promise<string> {
     .limit(1)
 
   if (match) {
-    if (input.photoUrl) {
+    const newPhoto = photoChange(input, match)
+    if (newPhoto) {
       await db
         .update(schema.places)
-        .set({
-          photoUrl: input.photoUrl,
-          photoSource: 'manual',
-          photoFetchedAt: Math.floor(Date.now() / 1000),
-          updatedAt: Math.floor(Date.now() / 1000),
-        })
+        .set({ ...newPhoto, updatedAt: Math.floor(Date.now() / 1000) })
         .where(eq(schema.places.id, match.id))
+      await deleteUnusedUploads(db, [match.photoUrl])
     }
     return match.id
   }
@@ -97,20 +121,23 @@ export async function upsertPlace(db: Db, input: PlaceInput): Promise<string> {
     countryName: input.countryName ?? null,
     cityName: input.cityName ?? null,
     osmId: input.osmId ?? null,
-    photoUrl: input.photoUrl ?? null,
-    photoSource: input.photoUrl ? 'manual' : null,
-    photoFetchedAt: input.photoUrl ? Math.floor(Date.now() / 1000) : null,
+    ...photoChange(input),
   })
 
   return id
 }
 
-/** Deletes places that no visit and no wishlist entry references any more. */
+/** Deletes places that no visit and no wishlist entry references any more, and their uploaded photos. */
 export async function pruneOrphanPlaces(db: Db): Promise<number> {
-  const result = await db.run(`
-    DELETE FROM places
-    WHERE id NOT IN (SELECT DISTINCT place_id FROM visits)
-      AND id NOT IN (SELECT DISTINCT place_id FROM wishlist)
-  `)
-  return Number(result.rowsAffected ?? 0)
+  const gone = await db
+    .delete(schema.places)
+    .where(
+      and(
+        notInArray(schema.places.id, db.select({ id: schema.visits.placeId }).from(schema.visits)),
+        notInArray(schema.places.id, db.select({ id: schema.wishlist.placeId }).from(schema.wishlist)),
+      ),
+    )
+    .returning({ photoUrl: schema.places.photoUrl })
+  await deleteUnusedUploads(db, gone.map((p) => p.photoUrl))
+  return gone.length
 }

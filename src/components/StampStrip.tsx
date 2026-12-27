@@ -25,7 +25,7 @@ export default function StampStrip({ index }: { index: AtlasIndex }) {
           {countries.length} {countries.length === 1 ? 'country' : 'countries'} · {cities.length}{' '}
           {cities.length === 1 ? 'city' : 'cities'}
         </span>
-        <span className="ml-auto flex items-center text-sm font-medium text-accent">
+        <span className="ml-auto flex shrink-0 items-center text-sm font-medium text-accent">
           See all <IconChevronRight size={16} />
         </span>
       </Link>

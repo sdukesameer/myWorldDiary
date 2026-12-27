@@ -333,10 +333,10 @@ export default function PassportRoute({
         </section>
 
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Stat value={String(stats.cityCount)} label="cities" />
-          <Stat value={String(stats.placeCount)} label="places" />
-          <Stat value={String(stats.visitCount)} label="visits" />
-          <Stat value={formatKm(stats.totalKm)} label="travelled" />
+          <Stat value={String(stats.cityCount)} label={stats.cityCount === 1 ? 'city' : 'cities'} />
+          <Stat value={String(stats.placeCount)} label={stats.placeCount === 1 ? 'place' : 'places'} />
+          <Stat value={String(stats.visitCount)} label={stats.visitCount === 1 ? 'visit' : 'visits'} />
+          <Stat value={stats.totalKm ? formatKm(stats.totalKm) : '0 km'} label="travelled" />
         </section>
 
         {stats.totalKm > 1000 && (
@@ -365,7 +365,7 @@ export default function PassportRoute({
                 label="Busiest year"
                 place={String(stats.busiestYear.year)}
                 to={`/year/${stats.busiestYear.year}`}
-                detail={`${stats.busiestYear.count} visits`}
+                detail={stats.busiestYear.count === 1 ? '1 visit' : `${stats.busiestYear.count} visits`}
                 accent
               />
             )}
@@ -382,7 +382,7 @@ export default function PassportRoute({
                 label="Most visited"
                 place={stats.mostVisited.place.name}
                 placeId={stats.mostVisited.place.id}
-                detail={`${stats.mostVisited.count} visits`}
+                detail={stats.mostVisited.count === 1 ? '1 visit' : `${stats.mostVisited.count} visits`}
               />
             )}
             {stats.longestHop && (
@@ -535,7 +535,7 @@ export default function PassportRoute({
                 >
                   <span className="shrink-0 text-2xl leading-none">{flagEmoji(c.code)}</span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{c.name}</span>
+                    <span className="line-clamp-2 font-medium">{c.name}</span>
                     <span className="block text-xs text-ink-faint">
                       {c.cityCount} {c.cityCount === 1 ? 'city' : 'cities'} · {c.places}{' '}
                       {c.places === 1 ? 'place' : 'places'} · {c.visits}{' '}
@@ -545,7 +545,7 @@ export default function PassportRoute({
                   {/* A bar relative to your own best country, not to the world —
                       it answers "where have I spent my travelling", which is a
                       question this data can actually answer. */}
-                  <span className="h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-raise-strong">
+                  <span className="h-1.5 w-10 shrink-0 overflow-hidden min-[400px]:w-20 rounded-full bg-raise-strong">
                     <span
                       className="block h-full rounded-full bg-accent"
                       style={{
@@ -778,8 +778,8 @@ function YearChart({ years }: { years: { year: number; count: number }[] }) {
 
 function Stat({ value, label }: { value: string; label: string }) {
   return (
-    <div className="rounded-2xl bg-slate-veil/60 p-4 text-center">
-      <p className="text-2xl font-semibold">{value}</p>
+    <div className="rounded-2xl bg-slate-veil/60 px-2 py-4 text-center">
+      <p className="text-lg font-semibold whitespace-nowrap tabular-nums min-[360px]:text-2xl">{value}</p>
       <p className="text-xs text-ink-faint">{label}</p>
     </div>
   )
@@ -817,7 +817,7 @@ function Milestone({
   return (
     <Link
       to={to ?? `/?place=${placeId}`}
-      className="flex h-full flex-col items-center rounded-xl bg-slate-veil/60 p-3 text-center active:bg-slate-veil"
+      className="flex h-full flex-col items-center rounded-xl bg-slate-veil/60 p-3 text-center wrap-anywhere active:bg-slate-veil"
     >
       <span className="text-[11px] leading-tight text-ink-faint">
         {label}

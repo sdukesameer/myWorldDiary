@@ -72,6 +72,7 @@ export function parsePlaceInput(rawPlace: unknown): VisitInput['place'] {
     cityName: optionalStr(p.cityName, 'place.cityName', 120),
     osmId: optionalStr(p.osmId, 'place.osmId', 64),
     photoUrl,
+    photoAuto: p.photoAuto === true,
   }
 }
 

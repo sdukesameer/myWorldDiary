@@ -280,10 +280,10 @@ export default function EntriesRoute({ onLocked, access, onSignedIn }: EntriesRo
         {/* --- select all --- */}
         <div
           className={`flex items-center justify-between px-1 text-xs ${
-            editable ? '' : 'hidden'
+            editable && rows.length ? '' : 'hidden'
           }`}
         >
-          <button onClick={toggleAll} className="font-medium text-accent">
+          <button onClick={toggleAll} className="-my-1 py-3 font-medium text-accent">
             {allShownSelected ? 'Clear selection' : `Select all ${rows.length}`}
           </button>
           {selected.size > 0 && <span className="text-ink-faint">{selected.size} selected</span>}
@@ -325,7 +325,7 @@ export default function EntriesRoute({ onLocked, access, onSignedIn }: EntriesRo
 
         {rows.length === 0 && (
           <p className="px-1 py-8 text-center text-sm text-ink-faint">
-            Nothing matches “{query.trim()}”.
+            {query.trim() ? `Nothing matches “${query.trim()}”.` : 'No entries yet.'}
           </p>
         )}
 
@@ -371,7 +371,7 @@ export default function EntriesRoute({ onLocked, access, onSignedIn }: EntriesRo
                       />
                       <Link
                         to={`/?place=${visit.place.id}`}
-                        className="min-w-0 flex-1 basis-40 truncate text-sm underline-offset-2 hover:underline"
+                        className="min-w-0 flex-1 basis-40 truncate py-2 text-sm underline-offset-2 hover:underline"
                       >
                         {visit.place.name}
                         {visit.title && <span className="text-ink-faint"> — {visit.title}</span>}

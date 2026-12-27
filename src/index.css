@@ -504,6 +504,14 @@
   }
 }
 
+/* Compact fields go back to 16px under a finger, or iOS zooms the page into them.
+   Outside the layers so it also beats a text-xs on the same field. */
+@media (pointer: coarse) {
+  .field-sm {
+    font-size: 16px;
+  }
+}
+
 /* --- MapLibre chrome ------------------------------------------------------
    Attribution must stay visible (it is a licence condition of the OSM data),
    but it must not fight the app's own controls for the bottom of the screen. */

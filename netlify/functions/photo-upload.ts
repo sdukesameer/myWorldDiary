@@ -1,5 +1,4 @@
 import type { Config } from '@netlify/functions'
-import { getStore } from '@netlify/blobs'
 import { eq } from 'drizzle-orm'
 import { MAX_PHOTO_BYTES } from '../../shared/types.ts'
 import { requireAuth } from '../lib/auth.ts'
@@ -7,6 +6,7 @@ import { getDb, schema } from '../lib/db.ts'
 import { clientIp, fail, handler, json, methodNotAllowed } from '../lib/http.ts'
 import { rateLimit } from '../lib/rateLimit.ts'
 import { newId } from '../lib/ids.ts'
+import { deleteUnusedUploads, photoStore, uploadUrl } from '../lib/photoStore.ts'
 
 /**
  * Your own photo for a place.
@@ -33,8 +33,6 @@ const ALLOWED: Record<string, string> = {
   'image/gif': 'gif',
 }
 
-const STORE = 'place-photos'
-
 export default handler(async (req: Request) => {
   if (req.method !== 'POST' && req.method !== 'DELETE') return methodNotAllowed(['POST', 'DELETE'])
 
@@ -53,22 +51,15 @@ export default handler(async (req: Request) => {
     .limit(1)
   if (!place) return fail(404, 'not_found', 'No such place')
 
-  const store = getStore(STORE)
-
-  /** Removes the previous upload, so replacing a photo does not leak the old one. */
-  async function dropExisting() {
-    if (place!.photoSource !== 'upload' || !place!.photoUrl) return
-    const key = new URL(place!.photoUrl, 'http://x').searchParams.get('key')
-    if (key) await store.delete(key).catch(() => {})
-  }
-
   // --- remove the photo entirely -------------------------------------------
   if (req.method === 'DELETE') {
-    await dropExisting()
+    // 'none' rather than null: null means "not looked up yet", which would bring
+    // the photo you just removed straight back.
     await db
       .update(schema.places)
-      .set({ photoUrl: null, photoAttribution: null, photoSource: null })
+      .set({ photoUrl: null, photoAttribution: null, photoSource: 'none' })
       .where(eq(schema.places.id, placeId))
+    await deleteUnusedUploads(db, [place.photoUrl])
     return json({ ok: true, photoUrl: null })
   }
 
@@ -117,18 +108,18 @@ export default handler(async (req: Request) => {
     )
   }
 
-  await dropExisting()
-
   // A fresh random key per upload rather than one keyed on the place: a replaced
   // photo then cannot be served from a CDN or browser cache under the old URL.
   const key = `${placeId}/${newId('img')}.${ext}`
-  await store.set(key, buffer, { metadata: { contentType, placeId } })
+  await photoStore().set(key, buffer, { metadata: { contentType, placeId } })
 
-  const photoUrl = `/api/photo/file?key=${encodeURIComponent(key)}`
+  const photoUrl = uploadUrl(key)
   await db
     .update(schema.places)
     .set({ photoUrl, photoAttribution: null, photoSource: 'upload' })
     .where(eq(schema.places.id, placeId))
+  // Last, so a failed upload never costs you the photo you already had.
+  await deleteUnusedUploads(db, [place.photoUrl])
 
   return json({ ok: true, photoUrl, bytes: bytes.byteLength }, { status: 201 })
 })

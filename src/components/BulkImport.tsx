@@ -552,7 +552,7 @@ export default function BulkImport({ trips = [], onClose, onImported }: BulkImpo
               <div className="flex flex-wrap gap-2">
                 <button
                   onClick={() => fileRef.current?.click()}
-                  className="tap-target flex flex-1 items-center justify-center gap-2 rounded-xl bg-accent px-4 py-3.5 font-medium text-void"
+                  className="tap-target flex flex-1 basis-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-3.5 font-medium whitespace-nowrap min-[440px]:basis-0 text-void"
                 >
                   <IconTable size={20} />
                   Choose a .csv file

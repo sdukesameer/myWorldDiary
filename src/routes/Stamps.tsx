@@ -114,7 +114,7 @@ export default function StampsRoute({ onLocked }: StampsProps) {
           <button
             onClick={shareSheet}
             disabled={!specs.length || busy !== null}
-            className="btn btn-soft"
+            className="btn btn-soft whitespace-nowrap"
             title="Share every stamp on this page as one picture"
           >
             {busy === 'sheet' ? <IconSpinner size={18} /> : <IconShare size={18} />}

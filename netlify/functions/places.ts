@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import { requireAuth } from '../lib/auth.ts'
 import { getDb, schema } from '../lib/db.ts'
 import { fail, handler, json, methodNotAllowed, readJson } from '../lib/http.ts'
+import { deleteUnusedUploads } from '../lib/photoStore.ts'
 
 /**
  * Folds one place row into another.
@@ -11,7 +12,8 @@ import { fail, handler, json, methodNotAllowed, readJson } from '../lib/http.ts'
  * removed. This is the write half of duplicate detection: the client decides which
  * pairs are really the same doorway, and this performs the move.
  *
- * Nothing is deleted except the now-unreferenced place. Visits keep their ids,
+ * Nothing is deleted except the now-unreferenced place, and its uploaded photo when
+ * the kept place already has one. Visits keep their ids,
  * dates, notes, tags and trips — a merge changes *where* a memory is pinned, never
  * the memory. That is what makes it safe to offer on a diary of a hundred entries
  * with no undo.
@@ -53,8 +55,10 @@ export default handler(async (req: Request) => {
     else await db.update(schema.wishlist).set({ placeId: keepId }).where(eq(schema.wishlist.id, dropWish.id))
   }
 
-  // Carry over a photo rather than losing it, if the survivor has none.
-  if (!keep.photoUrl && drop.photoUrl) {
+  // Carry over a photo rather than losing it, if the survivor has none, or if it is
+  // one you uploaded and the survivor's is only a link that can be found again.
+  const dropUpload = drop.photoSource === 'upload' && keep.photoSource !== 'upload'
+  if (drop.photoUrl && (!keep.photoUrl || dropUpload)) {
     await db
       .update(schema.places)
       .set({
@@ -66,6 +70,7 @@ export default handler(async (req: Request) => {
   }
 
   await db.delete(schema.places).where(eq(schema.places.id, dropId))
+  await deleteUnusedUploads(db, [drop.photoUrl])
 
   return json({
     ok: true,

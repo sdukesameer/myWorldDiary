@@ -49,8 +49,13 @@ export default handler(async (req: Request) => {
       .limit(1)
     if (!place) return fail(404, 'not_found')
 
+    // You removed the photo here, so only asking for one brings one back.
+    if (place.photoSource === 'none' && !refresh) {
+      return json({ photoUrl: null, photoAttribution: null, photoSource: 'none' })
+    }
+
     // A photo you set by hand always wins and is never overwritten.
-    if (place.photoUrl && place.photoSource === 'manual') {
+    if (place.photoUrl && (place.photoSource === 'manual' || place.photoSource === 'upload')) {
       return json({
         photoUrl: place.photoUrl,
         photoAttribution: place.photoAttribution,

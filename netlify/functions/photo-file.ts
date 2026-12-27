@@ -1,7 +1,7 @@
 import type { Config } from '@netlify/functions'
-import { getStore } from '@netlify/blobs'
 import { requireReadAccess } from '../lib/auth.ts'
 import { fail, handler, methodNotAllowed } from '../lib/http.ts'
+import { PHOTO_KEY, photoStore } from '../lib/photoStore.ts'
 
 /**
  * Serves an uploaded photo back.
@@ -15,11 +15,6 @@ import { fail, handler, methodNotAllowed } from '../lib/http.ts'
  * flat and `get` cannot traverse out of it, but rejecting anything unexpected keeps
  * this endpoint from being a general-purpose reader of our blob storage.
  */
-
-const STORE = 'place-photos'
-
-/** `<placeId>/<imageId>.<ext>` — exactly what photo-upload writes. */
-const KEY = /^[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_-]{1,64}\.(jpg|png|webp|avif|gif)$/
 
 const TYPES: Record<string, string> = {
   jpg: 'image/jpeg',
@@ -36,10 +31,9 @@ export default handler(async (req: Request) => {
   if (denied) return denied
 
   const key = new URL(req.url).searchParams.get('key')
-  if (!key || !KEY.test(key)) return fail(400, 'bad_key', 'Not a photo key')
+  if (!key || !PHOTO_KEY.test(key)) return fail(400, 'bad_key', 'Not a photo key')
 
-  const store = getStore(STORE)
-  const blob = await store.get(key, { type: 'arrayBuffer' })
+  const blob = await photoStore().get(key, { type: 'arrayBuffer' })
   if (!blob) return fail(404, 'not_found', 'No such photo')
 
   const ext = key.slice(key.lastIndexOf('.') + 1)

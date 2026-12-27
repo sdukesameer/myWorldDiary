@@ -141,7 +141,7 @@ export default function TimelineScrubber({
                 onChange(null)
                 onYearChange(null)
               }}
-              className={`shrink-0 text-ink-faint transition-opacity ${
+              className={`-my-2 shrink-0 py-2 text-ink-faint transition-opacity ${
                 value === null && year === null ? 'opacity-0' : 'opacity-100'
               }`}
               aria-hidden={value === null && year === null}

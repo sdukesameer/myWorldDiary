@@ -165,7 +165,8 @@ export default function Shell({ access, themeChoice, onCycleTheme, onLock, onSig
         aria-label="Main"
         aria-hidden={navHidden || undefined}
         className={`glass fixed inset-x-0 bottom-0 z-40 rounded-none border-x-0 border-b-0 pb-[max(env(safe-area-inset-bottom),0px)] transition-transform duration-300 ease-[var(--ease-sheet)] md:hidden ${
-          navHidden ? 'pointer-events-none translate-y-full' : ''
+          // Further than its own height: the add button stands above the bar.
+          navHidden ? 'pointer-events-none translate-y-[calc(100%+2.5rem)]' : ''
         } ${onGlobe ? 'bg-deep/75' : ''}`}
       >
         <div className="mx-auto grid h-16 max-w-lg grid-cols-5 items-center px-1">

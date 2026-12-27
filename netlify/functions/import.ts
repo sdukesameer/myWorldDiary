@@ -3,6 +3,7 @@ import { requireAuth } from '../lib/auth.ts'
 import { type Db, getDb, schema } from '../lib/db.ts'
 import type { BatchItem } from 'drizzle-orm/batch'
 import { fail, handler, json, methodNotAllowed, readJson } from '../lib/http.ts'
+import { photoStore, uploadKey } from '../lib/photoStore.ts'
 
 interface BackupFile {
   version?: number
@@ -39,6 +40,26 @@ function safePhoto<T extends { photoUrl?: string | null; photoSource?: string | 
     return row
   }
   return { ...row, photoUrl: null, photoSource: null }
+}
+
+/**
+ * Clears uploaded photos whose file is gone.
+ *
+ * The backup holds an upload's address, not the picture, and deleting a place
+ * deletes its file. Without this the place comes back with a broken image, where a
+ * cleared one is simply looked up again.
+ */
+async function withoutMissingUploads<T extends { photoUrl?: string | null }>(places: T[]): Promise<T[]> {
+  if (!places.some((p) => uploadKey(p.photoUrl))) return places
+  const stored = await photoStore()
+    .list()
+    .then(({ blobs }) => new Set(blobs.map((b) => b.key)))
+    .catch(() => null)
+  if (!stored) return places
+  return places.map((p) => {
+    const key = uploadKey(p.photoUrl)
+    return key && !stored.has(key) ? { ...p, photoUrl: null, photoSource: null, photoAttribution: null } : p
+  })
 }
 
 async function inBatches(db: Db, queries: BatchItem<'sqlite'>[]) {
@@ -79,7 +100,9 @@ export default handler(async (req: Request) => {
   const at = (row: { lat: number; lng: number }) => Number.isFinite(row.lat) && Number.isFinite(row.lng)
 
   const trips = (body.trips ?? []).filter((t) => t?.id && t.title)
-  const places = (body.places ?? []).filter((p) => p?.id && p.name && at(p)).map(safePhoto)
+  const places = await withoutMissingUploads(
+    (body.places ?? []).filter((p) => p?.id && p.name && at(p)).map(safePhoto),
+  )
   const visits = (body.visits ?? []).filter((v) => v?.id && v.placeId && v.visitedOn)
   // Last, and like the others keyed on its original id — wishlist.place_id is
   // unique, so a place already wished for is skipped rather than duplicated.

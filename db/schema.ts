@@ -56,11 +56,12 @@ export const places = sqliteTable(
      */
     photoUrl: text('photo_url'),
     photoAttribution: text('photo_attribution'),
-    // 'upload' is a photo of yours held in Netlify Blobs. The enum is a
+    // 'upload' is a photo of yours held in Netlify Blobs. 'none' means you removed
+    // the photo, so none is looked up again; null means not looked up yet. The enum is a
     // TypeScript-level constraint only — SQLite stores this as plain text with no
     // CHECK — so adding a value needs no migration.
     photoSource: text('photo_source', {
-      enum: ['manual', 'local', 'wikimedia', 'staticmap', 'upload'],
+      enum: ['manual', 'local', 'wikimedia', 'staticmap', 'upload', 'none'],
     }),
     photoFetchedAt: integer('photo_fetched_at'),
 

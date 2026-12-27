@@ -19,7 +19,7 @@ export type VisitSource = 'manual' | 'takeout' | 'seed' | 'csv'
  * `upload` is yours, held in Netlify Blobs and served back through
  * /api/photo/file. Every other source is a URL we merely point at.
  */
-export type PhotoSource = 'manual' | 'local' | 'wikimedia' | 'staticmap' | 'upload'
+export type PhotoSource = 'manual' | 'local' | 'wikimedia' | 'staticmap' | 'upload' | 'none'
 
 /**
  * The largest photo that can be uploaded: 4.5 MB.
@@ -190,6 +190,8 @@ export interface VisitInput {
     cityName?: string | null
     osmId?: string | null
     photoUrl?: string | null
+    /** The photo came with the place or a lookup, so it never replaces one you chose. */
+    photoAuto?: boolean
   }
   visitedOn: string
   endedOn?: string | null

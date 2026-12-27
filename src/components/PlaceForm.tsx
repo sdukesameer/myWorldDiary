@@ -393,6 +393,7 @@ export default function PlaceForm({
             cityName: chosen.cityName,
             osmId: chosen.osmId,
             photoUrl: photoUrl.trim() || null,
+            photoAuto: photoUrl === placePhoto.current,
           },
           notes.trim() || null,
         )
@@ -417,6 +418,7 @@ export default function PlaceForm({
         cityName: chosen.cityName,
         osmId: chosen.osmId,
         photoUrl: photoUrl.trim() || null,
+        photoAuto: photoUrl === placePhoto.current,
       },
       visitedOn: normaliseDate(visitedOn, precision),
       endedOn: endedOn || null,
@@ -529,7 +531,7 @@ export default function PlaceForm({
                     // A dropped pin goes back to its shortlist, which is asked for again.
                     if (initial.coordinate) setNearbyState('loading')
                   }}
-                  className="text-sm text-ink-dim"
+                  className="-m-2 p-2 text-sm text-ink-dim"
                 >
                   Change
                 </button>

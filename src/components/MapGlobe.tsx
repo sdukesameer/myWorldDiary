@@ -826,10 +826,10 @@ export default function MapGlobe({
 
       {/* --- zoom ---
           Rendered here rather than as a MapLibre NavigationControl so it wears
-          the app's own glass styling, and stacked above the add button on the
-          right where a thumb already is. Pinch and scroll still do everything
+          the app's own glass styling, and stacked on the right where a thumb
+          already is, clear of the tab bar, the timeline and the map credits. Pinch and scroll still do everything
           these do; they exist for the times one hand is holding something. */}
-      <div className="pointer-events-none absolute right-0 bottom-24 z-10 flex flex-col gap-1.5 p-3 px-safe">
+      <div className="pointer-events-none absolute right-0 bottom-[calc(var(--nav-h)+6.25rem)] z-10 flex md:bottom-24 flex-col gap-1.5 p-3 px-safe">
         <button
           onClick={() => zoomBy(1)}
           aria-label="Zoom in"

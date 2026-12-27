@@ -616,7 +616,7 @@ netlify/
   functions/    atlas auth visits trips wishlist pins places/merge geocode
                 photo photo/upload photo/file export
                 import import-takeout import-bulk
-  lib/          db auth http env places photos geocode rateLimit validate ids
+  lib/          db auth http env places photos photoStore geocode rateLimit validate ids
                 (server-only — never imported from src/)
 
 src/lib/__tests__/  the unit suite (geo, csv, grouping, atlas, osmTags, duplicates)
