@@ -1,6 +1,6 @@
 # myWorldDiary: handoff
 
-For any AI coding session, on any device. Last updated 2026-12-28.
+For any AI coding session, on any device. Last updated 2026-12-30.
 
 Read this first. It holds what the code does not say: decisions, rules and what is still open. [README.md](README.md) covers features, setup, environment variables and deployment. Where this file and the code differ, check the code and correct this file.
 
@@ -10,8 +10,8 @@ Read this first. It holds what the code does not say: decisions, rules and what 
 |---|---|
 | **Live** | https://myworlddiary.netlify.app. Every push to `master` deploys it |
 | **Branch** | `master`, not `main` |
-| **State** | Everything asked for is built and live, up to app commit `b9179de`. No work is half done |
-| **Checks** | Lint and types clean, 251 tests pass |
+| **State** | Everything asked for is built and live, up to the commit "Make the place sheet follow the finger". No work is half done |
+| **Checks** | Lint and types clean, 253 tests pass |
 
 **Not tested yet.** These need the owner's passcode or phone:
 
@@ -103,6 +103,9 @@ Code: `public/sw.js`, `netlify/functions/push-daily.ts`.
 - The dashed route line is for journeys and the logo only. App icons come from `scripts/generate-icons.mjs`.
 - `--nav-h` already includes the iPhone home-bar space on phones. Do not add the safe area again.
 - The timeline, map credits and zoom buttons sit above each other at the lower right. Move them together. The credits must stay visible, because the map licence requires it.
+- The place sheet moves without a React render for each step (`BottomSheet.tsx`), and `src/lib/sheet.ts` decides where it stops. A finger that rests before lifting is not a flick.
+- Only a change of the address opens a place (`openFromAddress` in `Globe.tsx`). When it also ran on a change of selection, a closed place opened again and had to be closed twice.
+- Only the globe's map credit is lifted (`.globe-map` in `index.css`). A small map in a page keeps its credit in its corner, or it covers the pins.
 - Pinch zoom on text is blocked on purpose, for the globe.
 
 ### Access

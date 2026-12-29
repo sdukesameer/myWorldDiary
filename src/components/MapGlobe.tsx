@@ -822,7 +822,7 @@ export default function MapGlobe({
 
   return (
     <div className="absolute inset-0 touch-none">
-      <div ref={containerRef} className="h-full w-full" aria-label="Globe of visited places" />
+      <div ref={containerRef} className="globe-map h-full w-full" aria-label="Globe of visited places" />
 
       {/* --- zoom ---
           Rendered here rather than as a MapLibre NavigationControl so it wears

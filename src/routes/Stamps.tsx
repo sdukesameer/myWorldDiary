@@ -136,7 +136,7 @@ export default function StampsRoute({ onLocked }: StampsProps) {
                   kind === k ? 'bg-accent text-void' : 'text-ink-dim'
                 }`}
               >
-                {k} <span className="opacity-70">{all[k].length}</span>
+                {k} <span>{all[k].length}</span>
               </button>
             ))}
           </div>

@@ -194,7 +194,7 @@ export default function PassportPages({ index }: PassportPagesProps) {
             aria-pressed={grouping === value}
             disabled={value === 'trip' && index.visitsByTrip.size <= 1}
             className={`flex-1 rounded-lg py-2 text-xs font-medium transition-colors disabled:opacity-40 ${
-              grouping === value ? 'bg-accent/20 text-accent' : 'bg-slate-veil/60 text-ink-faint'
+              grouping === value ? 'bg-accent/20 text-ink' : 'bg-slate-veil/60 text-ink-faint'
             }`}
           >
             {label}
@@ -336,6 +336,7 @@ function PassportPage({
           {visit.rating ? (
             <span
               className="mb-1.5 flex gap-0.5 text-gold"
+              role="img"
               aria-label={`Rated ${visit.rating} out of 5`}
             >
               {Array.from({ length: visit.rating }, (_, i) => (

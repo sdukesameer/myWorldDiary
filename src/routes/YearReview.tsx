@@ -372,7 +372,7 @@ function YearMap({ visits, theme }: { visits: VisitWithPlace[]; theme: MapTheme 
       <div
         ref={containerRef}
         className="h-64 w-full sm:h-80"
-        role="img"
+        role="region"
         aria-label={`The year's journeys between ${visits.length} stops`}
       />
       <figcaption className="flex items-center gap-1.5 px-4 py-2 text-[11px] text-ink-faint">

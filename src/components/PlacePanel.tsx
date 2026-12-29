@@ -467,6 +467,7 @@ function SpotDetail({
               {visit.rating ? (
                 <span
                   className="flex shrink-0 gap-0.5 text-gold"
+                  role="img"
                   aria-label={`Rated ${visit.rating} out of 5`}
                 >
                   {Array.from({ length: visit.rating }, (_, i) => (

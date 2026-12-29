@@ -128,7 +128,7 @@ export default function NotificationSettings() {
             <span className="block font-medium">On this day — when I open the app</span>
             <span className="block text-sm text-ink-faint">Once a day, if something happened on this date</span>
           </span>
-          <span className="switch" aria-checked={localOn} />
+          <span className="switch" data-on={localOn} aria-hidden />
         </button>
         <p className="text-xs leading-relaxed text-ink-faint">
           For reminders that arrive while the app is closed, the site owner runs{' '}

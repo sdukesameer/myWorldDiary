@@ -445,10 +445,12 @@
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
     transition: transform 220ms var(--ease-out-expo);
   }
-  .switch[aria-checked='true'] {
+  .switch[aria-checked='true'],
+  .switch[data-on='true'] {
     background: var(--color-accent);
   }
-  .switch[aria-checked='true']::after {
+  .switch[aria-checked='true']::after,
+  .switch[data-on='true']::after {
     transform: translateX(20px);
   }
   .switch:disabled {
@@ -532,13 +534,14 @@
   z-index: 5;
 }
 
-/* Lifted clear of the timeline scrubber and the home indicator. */
-.maplibregl-ctrl-bottom-right {
+/* On the globe, lifted clear of the timeline scrubber and the home indicator.
+   A small map inside a page keeps its credit in its own corner. */
+.globe-map .maplibregl-ctrl-bottom-right {
   /* --nav-h already counts the home indicator. */
   margin-bottom: calc(var(--nav-h) + 5.5rem);
 }
 @media (min-width: 768px) {
-  .maplibregl-ctrl-bottom-right {
+  .globe-map .maplibregl-ctrl-bottom-right {
     margin-bottom: calc(max(env(safe-area-inset-bottom), 0px) + 5.5rem);
   }
 }

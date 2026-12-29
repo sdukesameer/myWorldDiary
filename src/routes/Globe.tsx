@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import type { AtlasPlace, AtlasVisit } from '@shared/types'
@@ -160,14 +160,15 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
 
   // ?place=<id> and ?wish=<id> make a specific pin linkable, and survive a
   // reload — which is what lets the passport link straight into one memory.
-  useEffect(() => {
+  // Only a change of the address opens a place. Closing one clears the selection
+  // a moment before the address, and looking again then would reopen it.
+  const openFromAddress = useEffectEvent(() => {
     if (!index) return
 
     const placeId = searchParams.get('place')
     if (placeId && selected?.id !== placeId) {
       const place = index.placesById.get(placeId)
       if (place) {
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- follows the URL (links, Back, reload) into the same state a tap on the map sets
         setSelected({ tier: 'spot', id: place.id, name: place.name, lng: place.lng, lat: place.lat })
         return
       }
@@ -181,7 +182,11 @@ export default function GlobeRoute({ onLocked, theme, access, onSignedIn }: Glob
         setSelected({ tier: 'wish', id: wish.id, name: place.name, lng: place.lng, lat: place.lat })
       }
     }
-  }, [index, searchParams, selected?.id])
+  })
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- follows the URL (links, Back, reload) into the same state a tap on the map sets
+    openFromAddress()
+  }, [index, searchParams])
 
   const select = useCallback(
     (feature: SelectedFeature | null) => {
